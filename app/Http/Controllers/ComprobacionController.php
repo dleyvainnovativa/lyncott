@@ -269,6 +269,43 @@ class ComprobacionController extends Controller
         return round($total, 2);
     }
 
+    /**
+     * Persist a base64 data-URI (e.g. "data:text/xml;base64,...") to local storage.
+     * Returns the stored relative path, or null when there's nothing to save.
+     */
+    private function saveDataUri(?string $dataUri, string $dir, string $name): ?string
+    {
+        if (! $dataUri || ! str_starts_with($dataUri, 'data:')) {
+            return null;
+        }
+
+        $comma = strpos($dataUri, ',');
+        if ($comma === false) {
+            return null;
+        }
+
+        $meta    = substr($dataUri, 5, $comma - 5);        // e.g. "text/xml;base64"
+        $payload = substr($dataUri, $comma + 1);
+        $bytes   = str_contains($meta, 'base64')
+            ? base64_decode($payload, true)
+            : rawurldecode($payload);
+
+        if ($bytes === false || $bytes === '') {
+            return null;
+        }
+
+        // Safe filename; keep its extension or infer one from the mime type.
+        $base = preg_replace('/[^A-Za-z0-9._-]/', '_', pathinfo($name, PATHINFO_BASENAME) ?: 'archivo');
+        if (! pathinfo($base, PATHINFO_EXTENSION)) {
+            $base .= '.' . (str_contains($meta, 'pdf') ? 'pdf' : (str_contains($meta, 'xml') ? 'xml' : 'bin'));
+        }
+
+        $path = trim($dir, '/') . '/' . substr(md5(uniqid('', true)), 0, 8) . '_' . $base;
+        Storage::disk('local')->put($path, $bytes);
+
+        return $path;
+    }
+
     /** Creates one Comprobación from a set of gastos (one card): persists, builds its PDF + Smartker submission. */
     private function procesarComprobacion(string $flujo, array $sol, array $viaje, array $gastos, array $desglose = []): array
     {

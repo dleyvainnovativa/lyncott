@@ -45,7 +45,10 @@ class SmartkerPayloadBuilder
         }
 
         $files = [];
-        if ($principalFile) { $files[] = self::principal($principalFile); $fileCount++; }
+        if ($principalFile) {
+            $files[] = self::principal($principalFile);
+            $fileCount++;
+        }
 
         return [
             'payload'    => ['attributes' => $attributes, 'files' => $files],
@@ -82,6 +85,12 @@ class SmartkerPayloadBuilder
             $otrosDesc[] = ($desc !== '' ? $desc : 'Otros') . ': $' . number_format($m, 2);
         }
         $observaciones = $c->observaciones;
+        $autorizador = 1;
+        // if ($flujo === 'anticipo') {
+        //     $autorizador = "correo@lyncott.com";
+        // } else {
+        //     $autorizador = "correo@lyncott.com";
+        // }
         if ($flujo === 'anticipo' && $otrosDesc) {
             $observaciones = trim(($observaciones ? $observaciones . ' | ' : '') . 'Otros — ' . implode('; ', $otrosDesc));
         }
@@ -98,10 +107,10 @@ class SmartkerPayloadBuilder
             'centro_costos'   => $c->centro_costos,
             'clabe'           => $c->clabe,
             'sucursal'        => $c->sucursal_cedis,
-            'banco'           => $c->banco,
+            'banco'           => $c->banco ?: 'Prueba Banco',
             'monto'           => self::num($flujo === 'anticipo' ? $c->monto_anticipo : $c->monto_comprobacion),
             'moneda'          => $c->moneda ?: 'MXN',
-            'referencia'      => $c->referencia,
+            'referencia'      => $c->referencia ?: 'Prueba Referencia',
             'tarjeta'         => trim((string) ($c->tarjeta_nombre ?? '')
                 . (($c->tarjeta_numero ?? '') ? ' · ' . $c->tarjeta_numero : '')),
             // Desglose del anticipo (Smartker 43-47).
@@ -109,6 +118,7 @@ class SmartkerPayloadBuilder
             'desglose_pasajes'   => self::num($d['pasajes'] ?? 0),
             'desglose_peajes'    => self::num($d['peajes'] ?? 0),
             'desglose_otros'     => self::num($otrosSum),
+            'autorizador'     => $autorizador,
             'fecha_dispersacion' => $c->fecha_dispersacion?->toDateString() ?? '',
         ];
     }
