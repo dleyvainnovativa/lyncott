@@ -18,22 +18,37 @@ export function initDesglose(Lx) {
     ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
   const num = (v) => { const n = parseFloat(v); return Number.isFinite(n) && n > 0 ? n : 0; };
+  const fileToDataUri = (file) => new Promise((res, rej) => {
+    const r = new FileReader();
+    r.onload = () => res(r.result);
+    r.onerror = rej;
+    r.readAsDataURL(file);
+  });
 
-  function otroRow(monto = '', descripcion = '') {
+  function otroRow(monto = '', descripcion = '', archivoNombre = '') {
     const div = document.createElement('div');
-    div.className = 'row g-2 align-items-center dg-otro';
+    div.className = 'dg-otro lx-card p-2';
     div.innerHTML = `
-      <div class="col-5 col-md-4">
-        <div class="input-group">
-          <span class="input-group-text">$</span>
-          <input type="number" class="form-control lx-mono dg-otro-amt" placeholder="0.00" step="0.01" min="0" value="${esc(monto)}">
+      <div class="row g-2 align-items-center">
+        <div class="col-5 col-md-3">
+          <div class="input-group">
+            <span class="input-group-text">$</span>
+            <input type="number" class="form-control lx-mono dg-otro-amt" placeholder="0.00" step="0.01" min="0" value="${esc(monto)}">
+          </div>
+        </div>
+        <div class="col">
+          <input type="text" class="form-control dg-otro-desc" placeholder="Descripción del concepto" value="${esc(descripcion)}">
+        </div>
+        <div class="col-auto">
+          <button type="button" class="lx-del dg-otro-del" aria-label="Quitar"><i class="fa-solid fa-trash-can"></i></button>
         </div>
       </div>
-      <div class="col">
-        <input type="text" class="form-control dg-otro-desc" placeholder="Descripción del concepto" value="${esc(descripcion)}">
-      </div>
-      <div class="col-auto">
-        <button type="button" class="lx-del dg-otro-del" aria-label="Quitar"><i class="fa-solid fa-trash-can"></i></button>
+      <div class="mt-2 d-flex align-items-center gap-2 flex-wrap">
+        <label class="btn btn-lx-sub btn-sm mb-0">
+          <i class="fa-solid fa-paperclip me-1"></i> Anexar PDF/imagen
+          <input type="file" class="dg-otro-file d-none" accept=".pdf,application/pdf,image/*">
+        </label>
+        <span class="dg-otro-fname lx-note mb-0"${archivoNombre ? '' : ' hidden'}>${esc(archivoNombre || '')}</span>
       </div>`;
     return div;
   }
@@ -58,8 +73,8 @@ export function initDesglose(Lx) {
     return t;
   }
 
-  function addOtro(monto, desc) {
-    otrosWrap.appendChild(otroRow(monto, desc));
+  function addOtro(monto, desc, archivoNombre) {
+    otrosWrap.appendChild(otroRow(monto, desc, archivoNombre));
     syncEmpty();
     renderTotal();
   }
@@ -70,12 +85,29 @@ export function initDesglose(Lx) {
     const del = e.target.closest('.dg-otro-del');
     if (del) { del.closest('.dg-otro').remove(); syncEmpty(); renderTotal(); }
   });
+  // Read the attached file into a data URI stored on the input element.
+  otrosWrap.addEventListener('change', async (e) => {
+    const inp = e.target.closest('.dg-otro-file');
+    if (!inp || !inp.files[0]) return;
+    const f = inp.files[0];
+    try {
+      inp._uri = await fileToDataUri(f);
+      inp._name = f.name;
+      const fname = inp.closest('.dg-otro').querySelector('.dg-otro-fname');
+      fname.textContent = f.name; fname.hidden = false;
+    } catch { Lx.toast.error('No se pudo leer el archivo.'); }
+  });
 
   function collectOtros() {
-    return [...otrosWrap.querySelectorAll('.dg-otro')].map((row) => ({
-      monto: num(row.querySelector('.dg-otro-amt').value),
-      descripcion: row.querySelector('.dg-otro-desc').value.trim(),
-    })).filter((o) => o.monto > 0);
+    return [...otrosWrap.querySelectorAll('.dg-otro')].map((row) => {
+      const file = row.querySelector('.dg-otro-file');
+      return {
+        monto: num(row.querySelector('.dg-otro-amt').value),
+        descripcion: row.querySelector('.dg-otro-desc').value.trim(),
+        archivo: file && file._uri ? file._uri : null,
+        archivo_nombre: file && file._name ? file._name : null,
+      };
+    }).filter((o) => o.monto > 0);
   }
 
   Lx.Wizard.registerStep('desglose', {
@@ -87,7 +119,7 @@ export function initDesglose(Lx) {
         el('dg_pasajes').value = d.pasajes || '';
         el('dg_peajes').value = d.peajes || '';
         otrosWrap.innerHTML = '';
-        (d.otros || []).forEach((o) => addOtro(o.monto, o.descripcion));
+        (d.otros || []).forEach((o) => addOtro(o.monto, o.descripcion, o.archivo_nombre));
         panel.dataset.filled = '1';
       }
       syncEmpty();

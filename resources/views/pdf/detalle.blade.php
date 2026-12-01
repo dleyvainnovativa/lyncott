@@ -103,11 +103,14 @@
         <thead>
             <tr>
                 <th style="width:3%">#</th>
-                <th style="width:10%">Fecha</th>
-                <th style="width:16%">RFC Emisor</th>
-                <th style="width:38%">UUID</th>
-                <th style="width:12%" class="right">Importe</th>
-                <th style="width:21%">Razón Social</th>
+                <th style="width:9%">Fecha</th>
+                <th style="width:12%">RFC Emisor</th>
+                <th style="width:25%">UUID</th>
+                <th style="width:9%" class="right">Importe</th>
+                <th style="width:9%" class="right">IVA trasl.</th>
+                <th style="width:9%" class="right">IVA ret.</th>
+                <th style="width:9%" class="right">ISR ret.</th>
+                <th style="width:15%">Razón Social</th>
             </tr>
         </thead>
         <tbody>
@@ -118,14 +121,20 @@
                     <td class="num">{{ $r['rfc'] }}</td>
                     <td class="uuid">{{ $r['uuid'] }}</td>
                     <td class="right num">{{ $money($r['importe']) }}</td>
+                    <td class="right num">{{ (float) $r['iva_tras'] != 0.0 ? $money($r['iva_tras']) : '—' }}</td>
+                    <td class="right num">{{ (float) $r['iva_ret'] != 0.0 ? $money($r['iva_ret']) : '—' }}</td>
+                    <td class="right num">{{ (float) $r['isr_ret'] != 0.0 ? $money($r['isr_ret']) : '—' }}</td>
                     <td>{{ $r['razon'] }}</td>
                 </tr>
             @empty
-                <tr><td colspan="6" class="center muted" style="padding:10px">Sin facturas capturadas.</td></tr>
+                <tr><td colspan="9" class="center muted" style="padding:10px">Sin facturas capturadas.</td></tr>
             @endforelse
             <tr class="totrow">
-                <td colspan="4" class="right">Importe Total</td>
+                <td colspan="4" class="right">Totales</td>
                 <td class="right num">{{ $money($importe_total) }}</td>
+                <td class="right num">{{ $money($iva_tras_total) }}</td>
+                <td class="right num">{{ $money($iva_ret_total) }}</td>
+                <td class="right num">{{ $money($isr_ret_total) }}</td>
                 <td></td>
             </tr>
         </tbody>
@@ -141,37 +150,6 @@
         </tr>
     </table>
 
-    {{-- ===================== PÓLIZA CONTABLE ===================== --}}
-    <div class="poliza-wrap">
-        <div class="poliza-title">PÓLIZA CONTABLE</div>
-        <div class="b" style="font-size:9px; margin-bottom:4px">Póliza {{ $meta['poliza_num'] }}</div>
-
-        <table class="data">
-            <thead>
-                <tr>
-                    <th style="width:18%">Número</th>
-                    <th style="width:52%">Cuenta</th>
-                    <th style="width:15%" class="right">Debe</th>
-                    <th style="width:15%" class="right">Haber</th>
-                </tr>
-            </thead>
-            <tbody>
-                @foreach ($poliza as $row)
-                    <tr>
-                        <td class="num">{{ $row['numero'] }}</td>
-                        <td>{{ $row['cuenta'] }}</td>
-                        <td class="right num">{{ (float) $row['debe'] != 0.0 ? $money($row['debe']) : '' }}</td>
-                        <td class="right num">{{ (float) $row['haber'] != 0.0 ? $money($row['haber']) : '' }}</td>
-                    </tr>
-                @endforeach
-                <tr class="totrow">
-                    <td colspan="2" class="right">Sumas</td>
-                    <td class="right num">{{ $money($sumas['debe']) }}</td>
-                    <td class="right num">{{ $money($sumas['haber']) }}</td>
-                </tr>
-            </tbody>
-        </table>
-    </div>
 
 </body>
 

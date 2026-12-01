@@ -23,7 +23,7 @@ class SmartkerPayloadBuilder
      * @param  array|null $principalFile   ['fileName'=>, 'extension'=>, 'base64'=>dataUri]
      * @return array{payload: array, file_count: int}
      */
-    public static function build(Comprobacion $c, string $flujo, iterable $gastos = [], array $filesByGastoId = [], ?array $principalFile = null): array
+    public static function build(Comprobacion $c, string $flujo, iterable $gastos = [], array $filesByGastoId = [], ?array $principalFile = null, array $extraFiles = []): array
     {
         $map    = config("smartker.fields.{$flujo}", []);
         $values = self::values($c, $flujo);
@@ -48,6 +48,12 @@ class SmartkerPayloadBuilder
         if ($principalFile) {
             $files[] = self::principal($principalFile);
             $fileCount++;
+        }
+        foreach ($extraFiles as $f) {
+            if (! empty($f['base64'])) {
+                $files[] = self::attach($f);
+                $fileCount++;
+            }
         }
 
         return [
@@ -107,10 +113,10 @@ class SmartkerPayloadBuilder
             'centro_costos'   => $c->centro_costos,
             'clabe'           => $c->clabe,
             'sucursal'        => $c->sucursal_cedis,
-            'banco'           => $c->banco ?: 'Prueba Banco',
+            'banco'           => $c->banco,
             'monto'           => self::num($flujo === 'anticipo' ? $c->monto_anticipo : $c->monto_comprobacion),
             'moneda'          => $c->moneda ?: 'MXN',
-            'referencia'      => $c->referencia ?: 'Prueba Referencia',
+            'referencia'      => $c->referencia,
             'tarjeta'         => trim((string) ($c->tarjeta_nombre ?? '')
                 . (($c->tarjeta_numero ?? '') ? ' · ' . $c->tarjeta_numero : '')),
             // Desglose del anticipo (Smartker 43-47).
@@ -184,6 +190,17 @@ class SmartkerPayloadBuilder
             'fileName'    => $f['fileName'] ?? 'documento.pdf',
             'extension'   => $f['extension'] ?? '.pdf',
             'isPrincipal' => true,
+            'base64'      => $f['base64'] ?? '',
+        ];
+    }
+
+    /** A supporting (non-principal) attachment, e.g. an "otros" receipt. */
+    private static function attach(array $f): array
+    {
+        return [
+            'fileName'    => $f['fileName'] ?? 'anexo',
+            'extension'   => $f['extension'] ?? '',
+            'isPrincipal' => false,
             'base64'      => $f['base64'] ?? '',
         ];
     }

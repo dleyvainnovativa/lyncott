@@ -97,6 +97,7 @@ class ComprobacionController extends Controller
     public function validarCfdi(Request $request): JsonResponse
     {
         $xml = $this->decodeXml((string) $request->input('xmlB64', ''));
+        Log::debug('Validar CFDI request', ['xml_length' => strlen($xml), 'xml_preview' => substr($xml, 0, 200)]);
         if ($xml === '') {
             return response()->json(['ok' => false, 'message' => 'No se recibió el XML del comprobante.'], 422);
         }
@@ -120,10 +121,13 @@ class ComprobacionController extends Controller
         }
 
         if (! $resp->ok()) {
+            Log::warning('Venvers request failed', ['error' => ($resp->json()), 'status' => $resp->status()]);
             return response()->json([
                 'ok'      => false,
                 'message' => 'El servicio de validación respondió con un error (' . $resp->status() . ').',
             ], 502);
+        } else {
+            Log::info('Venvers request succeeded', ['response' => ($resp->json()), 'status' => $resp->status()]);
         }
 
         return response()->json(\App\Services\ValidacionFiscal::normalize((array) $resp->json()));
@@ -138,7 +142,8 @@ class ComprobacionController extends Controller
         if (str_contains($b64, ',')) {
             $b64 = substr($b64, strpos($b64, ',') + 1);
         }
-        return (string) base64_decode($b64, true);
+        // return (string) base64_decode($b64, true);
+        return preg_replace('/^\xEF\xBB\xBF/', '', (string) base64_decode($b64, true));
     }
 
     /** Phase 5 — render the review-preview PDF (detalle for comprobación, summary for anticipo). */
@@ -213,13 +218,13 @@ class ComprobacionController extends Controller
         });
 
         // Aggregate across the one-or-more comprobaciones created.
-        $comps     = array_map(fn ($r) => $r['comprobacion'], $resultados);
+        $comps     = array_map(fn($r) => $r['comprobacion'], $resultados);
         $first     = $resultados[0];
-        $allSent   = count(array_filter($resultados, fn ($r) => $r['sent'])) === count($resultados);
-        $anyLive   = (bool) array_filter($resultados, fn ($r) => $r['live']);
-        $fileCount = array_sum(array_map(fn ($r) => (int) $r['payloadRecord']->file_count, $resultados));
+        $allSent   = count(array_filter($resultados, fn($r) => $r['sent'])) === count($resultados);
+        $anyLive   = (bool) array_filter($resultados, fn($r) => $r['live']);
+        $fileCount = array_sum(array_map(fn($r) => (int) $r['payloadRecord']->file_count, $resultados));
 
-        $lista = array_map(fn ($r) => [
+        $lista = array_map(fn($r) => [
             'folio'      => $r['comprobacion']->folio(),
             'tarjeta'    => trim((string) ($r['comprobacion']->tarjeta_nombre ?? '')
                 . (($r['comprobacion']->tarjeta_numero ?? '') ? ' · ' . $r['comprobacion']->tarjeta_numero : '')) ?: 'Sin tarjeta',
@@ -245,10 +250,10 @@ class ComprobacionController extends Controller
             'tipo_solicitud'  => $flujo,
             'folio_anticipo'  => $flujo === 'anticipo' ? $first['comprobacion']->folio_anticipo : null,
             'resumen'         => [
-                'con_factura' => array_sum(array_map(fn ($c) => (float) $c->total_con_factura, $comps)),
-                'sin_factura' => array_sum(array_map(fn ($c) => (float) $c->total_sin_factura, $comps)),
-                'iva'         => array_sum(array_map(fn ($c) => (float) $c->iva_total, $comps)),
-                'total'       => array_sum(array_map(fn ($c) => (float) $c->monto_comprobacion, $comps)),
+                'con_factura' => array_sum(array_map(fn($c) => (float) $c->total_con_factura, $comps)),
+                'sin_factura' => array_sum(array_map(fn($c) => (float) $c->total_sin_factura, $comps)),
+                'iva'         => array_sum(array_map(fn($c) => (float) $c->iva_total, $comps)),
+                'total'       => array_sum(array_map(fn($c) => (float) $c->monto_comprobacion, $comps)),
                 'anticipo'    => (float) $first['comprobacion']->monto_anticipo,
             ],
             'comprobaciones'  => $lista,
@@ -309,6 +314,25 @@ class ComprobacionController extends Controller
     /** Creates one Comprobación from a set of gastos (one card): persists, builds its PDF + Smartker submission. */
     private function procesarComprobacion(string $flujo, array $sol, array $viaje, array $gastos, array $desglose = []): array
     {
+        // Anticipo "otros" attachments: keep base64 for the Smartker payload, but
+        // persist only the stored path (so the DB JSON doesn't carry the file bytes).
+        $otrosFiles = [];
+        if ($flujo === 'anticipo' && ! empty($desglose['otros'])) {
+            foreach ($desglose['otros'] as $i => &$o) {
+                $uri = $o['archivo'] ?? null;
+                if (is_string($uri) && str_starts_with($uri, 'data:')) {
+                    $name = $o['archivo_nombre'] ?? ('otros-' . ($i + 1));
+                    $otrosFiles[] = [
+                        'fileName'  => $name,
+                        'extension' => '.' . (pathinfo($name, PATHINFO_EXTENSION) ?: 'bin'),
+                        'base64'    => $uri,
+                    ];
+                    $o['archivo'] = $this->saveDataUri($uri, 'anticipos/otros', $name);
+                }
+            }
+            unset($o);
+        }
+
         // Server-side totals (comprobación only; never trust the client).
         $totCf = $totSf = $iva = 0.0;
         if ($flujo === 'comprobacion') {
@@ -336,7 +360,7 @@ class ComprobacionController extends Controller
             'gerencia'           => $sol['gerencia'] ?? null,
             'direccion'          => $sol['direccion'] ?? null,
             'centro_costos'      => ($viaje['centro_costos'] ?? '') ?: ($sol['centro_costos'] ?? null),
-            'clabe'              => ($viaje['clabe'] ?? '') ?: ($sol['clabe'] ?? null),
+            'clabe'              => null,   // CLABE removed from the UI; sent empty to Smartker.
             'banco'              => ($viaje['banco'] ?? '') ?: ($sol['banco'] ?? null),
             'sucursal_cedis'     => ($viaje['sucursal'] ?? '') ?: ($sol['sucursal_cedis'] ?? null),
             'fecha_salida'       => $viaje['fecha_gasto_1'] ?? null,
@@ -423,7 +447,7 @@ class ComprobacionController extends Controller
                 'base64'    => 'data:application/pdf;base64,' . base64_encode($pdfBytes),
             ];
 
-            $built = SmartkerPayloadBuilder::build($comprobacion, 'anticipo', [], [], $principal);
+            $built = SmartkerPayloadBuilder::build($comprobacion, 'anticipo', [], [], $principal, $otrosFiles);
         }
 
         $sanitized  = SmartkerPayloadBuilder::sanitize($built['payload']);
@@ -483,7 +507,7 @@ class ComprobacionController extends Controller
 
         // "Comprobado por" / Referencia: the card when there's a single one, else the employee.
         $cards = array_values(array_unique(array_filter(array_map(
-            fn ($g) => trim((string) ($g['tarjeta_nombre'] ?? '')),
+            fn($g) => trim((string) ($g['tarjeta_nombre'] ?? '')),
             $gastos,
         ))));
         $comprobadoPor = count($cards) === 1 ? $cards[0] : ($sol['nombre_completo'] ?? '—');
@@ -496,7 +520,7 @@ class ComprobacionController extends Controller
 
         return [
             'logo'  => $logo,
-            'money' => fn ($n) => number_format((float) $n, 2),
+            'money' => fn($n) => number_format((float) $n, 2),
             'meta'  => [
                 'empresa'        => 'LYNCOTT ALIMENTARIA S.A.P.I. DE C.V.',
                 'titulo'         => 'COMPROBACION GASTOS',
@@ -513,10 +537,13 @@ class ComprobacionController extends Controller
                 'numero'         => $sol['numero_empleado'] ?? '—',
                 'tipo_gasto'     => $viaje['tipo_gasto'] ?? '',
             ],
-            'relacion'      => $p['relacion'],
-            'importe_total' => $p['importe_total'],
-            'poliza'        => $p['poliza'],
-            'sumas'         => $p['sumas'],
+            'relacion'       => $p['relacion'],
+            'importe_total'  => $p['importe_total'],
+            'iva_tras_total' => $p['iva_tras_total'],
+            'iva_ret_total'  => $p['iva_ret_total'],
+            'isr_ret_total'  => $p['isr_ret_total'],
+            'poliza'         => $p['poliza'],
+            'sumas'          => $p['sumas'],
         ];
     }
 
@@ -544,7 +571,7 @@ class ComprobacionController extends Controller
 
         return [
             'logo' => $logo,
-            'money' => fn ($n) => number_format((float) $n, 2),
+            'money' => fn($n) => number_format((float) $n, 2),
             'lineas' => $lineas,
             'm' => [
                 'nombre'        => $sol['nombre_completo'] ?? '—',
@@ -553,7 +580,6 @@ class ComprobacionController extends Controller
                 'periodo'       => $this->periodo($viaje),
                 'tipo_gasto'    => $viaje['tipo_gasto'] ?? '',
                 'centro_costos' => $viaje['centro_costos'] ?? '',
-                'clabe'         => $viaje['clabe'] ?? '',
                 'destino'       => $viaje['sucursal'] ?? '',
                 'fecha_disp'    => $viaje['fecha_dispersacion'] ?? '',
                 'tarjeta'       => trim((string) ($viaje['tarjeta_nombre'] ?? '') . (($viaje['tarjeta_numero'] ?? '') ? ' · ' . $viaje['tarjeta_numero'] : '')),

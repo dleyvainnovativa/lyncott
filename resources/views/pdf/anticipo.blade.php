@@ -41,7 +41,6 @@
     <tr><td class="k">Periodo del gasto</td><td class="v">{{ $m['periodo'] }}</td></tr>
     <tr><td class="k">Tipo de gasto</td><td class="v">{{ $m['tipo_gasto'] ?: '—' }}</td></tr>
     <tr><td class="k">Centro de costos</td><td class="v">{{ $m['centro_costos'] ?: '—' }}</td></tr>
-    <tr><td class="k">CLABE</td><td class="v">{{ $m['clabe'] ?: '—' }}</td></tr>
     <tr><td class="k">Destino / Concepto</td><td class="v">{{ $m['destino'] ?: '—' }}</td></tr>
     <tr><td class="k">Fecha de dispersación</td><td class="v">{{ $m['fecha_disp'] ?: '—' }}</td></tr>
     @if (!empty($m['tarjeta']))

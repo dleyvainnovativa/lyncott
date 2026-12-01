@@ -12,16 +12,16 @@ import { Spanish } from 'flatpickr/dist/l10n/es.js';
 
 const FLOW = {
   anticipo: {
-    // Monto moves to the "Desglose" step; banco/referencia/moneda are hidden for anticipo.
-    hide:     ['folio_anticipo', 'monto_anticipo', 'banco', 'referencia', 'moneda'],
-    required: ['centro_costos', 'sucursal', 'clabe', 'tipo_gasto', 'fecha_dispersacion'],
+    // Monto moves to the "Desglose" step; banco/referencia/moneda/clabe are hidden for anticipo.
+    hide:     ['folio_anticipo', 'monto_anticipo', 'banco', 'referencia', 'moneda', 'clabe'],
+    required: ['centro_costos', 'sucursal', 'tipo_gasto', 'fecha_dispersacion'],
     optional: ['observaciones'],
-    clabeDigits: true,
+    clabeDigits: false,
   },
   comprobacion: {
-    // Banco/referencia/moneda are hidden in both flows now (defaults sent server-side).
-    hide:     ['monto_anticipo', 'fecha_dispersacion', 'banco', 'referencia', 'moneda'],
-    required: ['clabe'],
+    // Banco/referencia/moneda/clabe are hidden in both flows now (defaults sent server-side).
+    hide:     ['monto_anticipo', 'fecha_dispersacion', 'banco', 'referencia', 'moneda', 'clabe'],
+    required: [],
     optional: ['folio_anticipo', 'tipo_gasto', 'centro_costos', 'sucursal', 'observaciones'],
     clabeDigits: false,
   },
@@ -159,7 +159,6 @@ export function initViaje(Lx) {
       const s = state.solicitante || {};
       if (!el('centro_costos').value && s.centro_costos) el('centro_costos').value = s.centro_costos;
       if (!el('banco').value && s.banco) el('banco').value = s.banco;
-      if (!el('clabe').value && s.clabe) el('clabe').value = s.clabe;
       if (!el('sucursal').value && s.sucursal_cedis) el('sucursal').value = s.sucursal_cedis;
       // Restore prior values (incl. the date range).
       if (state.viaje && Object.keys(state.viaje).length) {
@@ -190,7 +189,6 @@ export function initViaje(Lx) {
       if (state.flujo === 'anticipo') {
         const cards = (state.tarjetas || []).filter((t) => t && t.numero);
         if (cards.length && !el('tarjeta').value) return fail(el('tarjeta'), 'Selecciona la tarjeta del anticipo.');
-        if (!/^\d{18}$/.test(el('clabe').value)) return fail(el('clabe'), 'La CLABE debe tener 18 dígitos.');
       }
       return true;
     },

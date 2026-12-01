@@ -184,8 +184,32 @@ export function initGastos(Lx) {
     if (ver !== '4.0') throw { v: ver || '¿?' };
     const em  = localEls(doc, 'Emisor')[0];
     const tfd = localEls(doc, 'TimbreFiscalDigital')[0];
+
+    // Impuestos — IVA trasladado (002), IVA retenido (002), ISR retenido (001).
+    // Prefer the comprobante-level <Impuestos> totals; fall back to concepto-level.
+    const num = (v) => parseFloat(v || '0') || 0;
+    const round2 = (n) => Math.round(n * 100) / 100;
+    const allImp = localEls(doc, 'Impuestos');
+    const topImp = allImp.filter((n) => n.parentNode && n.parentNode.localName === 'Comprobante');
+    const scope  = topImp.length ? topImp : allImp;
+    let ivaTras = 0, ivaRet = 0, isrRet = 0;
+    for (const imp of scope) {
+      for (const t of localEls(imp, 'Traslado')) {
+        if ((t.getAttribute('Impuesto') || '') === '002') ivaTras += num(t.getAttribute('Importe'));
+      }
+      for (const r of localEls(imp, 'Retencion')) {
+        const code = r.getAttribute('Impuesto') || '';
+        if (code === '002') ivaRet += num(r.getAttribute('Importe'));
+        else if (code === '001') isrRet += num(r.getAttribute('Importe'));
+      }
+    }
+
     return {
-      total: parseFloat(comp.getAttribute('Total') || '0'),
+      total:          num(comp.getAttribute('Total')),
+      subtotal:       num(comp.getAttribute('SubTotal')),
+      iva_trasladado: round2(ivaTras),
+      iva_retenido:   round2(ivaRet),
+      isr_retenido:   round2(isrRet),
       fecha: (comp.getAttribute('Fecha') || '').slice(0, 10),
       co:    em?.getAttribute('Nombre') || '(emisor s/n)',
       rfc:   em?.getAttribute('Rfc') || '',
@@ -363,15 +387,21 @@ export function initGastos(Lx) {
     }
     const costo = parseFloat(q('#mCosto').value || '0');
     if (!costo) { Lx.toast.error('Captura el costo del gasto.'); return; }
+    // Optional annexed receipt (PDF/image) for the sin-factura register.
+    const sfFile = q('#mArchivoSf').files[0] || null;
+    let pdfB64 = null, pdfName = null;
+    if (sfFile) {
+      try { pdfB64 = await Lx.loading.button(btnGuardar, () => fileToDataUri(sfFile)); pdfName = sfFile.name; } catch {}
+    }
     data.push({
       id: ++ID, tipo: 'sf', fecha: q('#mFecha').value,
       co: q('#mCompania').value || 'Gasto sin factura', rfc: '', uuid: '',
       total: costo, cat: mCat.value, auto: false,
-      justificacion: q('#mJustificacion').value || '', xmlName: null, xmlB64: null, pdfName: null, pdfB64: null,
+      justificacion: q('#mJustificacion').value || '', xmlName: null, xmlB64: null, pdfName, pdfB64,
     });
     render();
     Lx.modal.hide('modalGasto');
-    q('#mCosto').value = ''; q('#mCompania').value = ''; q('#mJustificacion').value = '';
+    q('#mCosto').value = ''; q('#mCompania').value = ''; q('#mJustificacion').value = ''; q('#mArchivoSf').value = '';
   });
 
   /* ---- wizard hook ---- */

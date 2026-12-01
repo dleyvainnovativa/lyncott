@@ -24,6 +24,9 @@ class PolizaBuilder
         $settleDebits  = [];   // stage 2 (clear each acreedor)
         $settleCredits = [];   // stage 2 (grouped credit to card / bank)
         $importeTotal  = 0.0;
+        $totIvaTras    = 0.0;
+        $totIvaRet     = 0.0;
+        $totIsrRet     = 0.0;
         $seq           = 0;
 
         foreach ($gastos as $g) {
@@ -36,20 +39,34 @@ class PolizaBuilder
             $base = $tipo === 'cf' ? round($total / (1 + $rate), 2) : $total;
             $iva  = round($total - $base, 2);
 
+            // IVA / retenciones from the parsed CFDI (fallback to the 16% estimate
+            // for IVA trasladado when the XML didn't provide impuestos).
+            $ivaTras = $tipo === 'cf'
+                ? round((float) ($g['iva_trasladado'] ?? $iva), 2)
+                : 0.0;
+            $ivaRet = round((float) ($g['iva_retenido'] ?? 0), 2);
+            $isrRet = round((float) ($g['isr_retenido'] ?? 0), 2);
+
             $razon = trim((string) ($g['co'] ?? '')) ?: 'GASTO SIN FACTURA';
             $rfc   = trim((string) ($g['rfc'] ?? ''));
             $uuid  = trim((string) ($g['uuid'] ?? ''));
 
             $seq++;
             $relacion[] = [
-                'n'       => $seq,
-                'fecha'   => $g['fecha'] ?? '—',
-                'rfc'     => $rfc ?: '—',
-                'uuid'    => $uuid ?: '—',
-                'importe' => $total,
-                'razon'   => $razon,
+                'n'        => $seq,
+                'fecha'    => $g['fecha'] ?? '—',
+                'rfc'      => $rfc ?: '—',
+                'uuid'     => $uuid ?: '—',
+                'importe'  => $total,
+                'iva_tras' => $ivaTras,
+                'iva_ret'  => $ivaRet,
+                'isr_ret'  => $isrRet,
+                'razon'    => $razon,
             ];
             $importeTotal += $total;
+            $totIvaTras   += $ivaTras;
+            $totIvaRet    += $ivaRet;
+            $totIsrRet    += $isrRet;
 
             // Accounts.
             $exp = self::expenseAccount($cfg, (string) ($g['cat'] ?? ''));
@@ -84,6 +101,9 @@ class PolizaBuilder
         return [
             'relacion'      => $relacion,
             'importe_total' => round($importeTotal, 2),
+            'iva_tras_total' => round($totIvaTras, 2),
+            'iva_ret_total'  => round($totIvaRet, 2),
+            'isr_ret_total'  => round($totIsrRet, 2),
             'poliza'        => $poliza,
             'sumas'         => ['debe' => $debe, 'haber' => $haber],
         ];

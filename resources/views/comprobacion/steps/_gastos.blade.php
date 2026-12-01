@@ -1,24 +1,113 @@
 {{-- STEP 3 · Gestión de gastos (Phase 4) --}}
 <style>
     /* Card column: wide enough to show the full card label (name + number). */
-    .lx-cardsel { min-width: 260px; max-width: 360px; font-size: .82rem; }
-    .lx-cardlbl { font-family: 'JetBrains Mono', monospace; font-size: .78rem; white-space: nowrap; }
-    th.js-card-col { min-width: 260px; }
-    .lx-table td[data-label="Tarjeta"] { white-space: nowrap; }
+    .lx-cardsel {
+        min-width: 260px;
+        max-width: 360px;
+        font-size: .82rem;
+    }
+
+    .lx-cardlbl {
+        font-family: 'JetBrains Mono', monospace;
+        font-size: .78rem;
+        white-space: nowrap;
+    }
+
+    th.js-card-col {
+        min-width: 260px;
+    }
+
+    .lx-table td[data-label="Tarjeta"] {
+        white-space: nowrap;
+    }
 
     /* Fiscal validation (Venvers) */
-    .lx-val { font-size: .76rem; }
-    .lx-val-btn { border: 1px solid var(--lx-line); background: var(--lx-surface); color: var(--lx-fg); padding: 3px 11px; border-radius: 8px; cursor: pointer; font-weight: 600; }
-    .lx-val-btn:hover { border-color: var(--lx-red); color: var(--lx-red); }
-    .lx-valchip { border: 0; padding: 3px 10px; border-radius: 20px; font-weight: 700; cursor: pointer; display: inline-flex; align-items: center; gap: 5px; }
-    .lx-val-ok { background: rgba(31,138,83,.12); color: #1f8a53; }
-    .lx-val-bad { background: rgba(212,37,49,.12); color: #c02630; }
-    .lx-val-warn { background: rgba(214,158,46,.16); color: #936711; }
-    .lx-val-na { color: var(--lx-faint); }
-    .lx-val-loading { color: var(--lx-muted); }
-    .lx-valrow { display: flex; align-items: flex-start; gap: 9px; padding: 8px 2px; border-bottom: 1px solid var(--lx-line); }
-    .lx-valrow .ic-ok { color: #1f8a53; } .lx-valrow .ic-fail { color: #c02630; } .lx-valrow .ic-na { color: var(--lx-faint); }
-    .lx-valrow i { margin-top: 2px; } .lx-valrow .vn { font-weight: 600; font-size: .86rem; } .lx-valrow .vd { font-size: .78rem; color: var(--lx-muted); }
+    .lx-val {
+        font-size: .76rem;
+    }
+
+    .lx-val-btn {
+        border: 1px solid var(--lx-line);
+        background: var(--lx-surface);
+        color: var(--lx-fg);
+        padding: 3px 11px;
+        border-radius: 8px;
+        cursor: pointer;
+        font-weight: 600;
+    }
+
+    .lx-val-btn:hover {
+        border-color: var(--lx-red);
+        color: var(--lx-red);
+    }
+
+    .lx-valchip {
+        border: 0;
+        padding: 3px 10px;
+        border-radius: 20px;
+        font-weight: 700;
+        cursor: pointer;
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+    }
+
+    .lx-val-ok {
+        background: rgba(31, 138, 83, .12);
+        color: #1f8a53;
+    }
+
+    .lx-val-bad {
+        background: rgba(212, 37, 49, .12);
+        color: #c02630;
+    }
+
+    .lx-val-warn {
+        background: rgba(214, 158, 46, .16);
+        color: #936711;
+    }
+
+    .lx-val-na {
+        color: var(--lx-faint);
+    }
+
+    .lx-val-loading {
+        color: var(--lx-muted);
+    }
+
+    .lx-valrow {
+        display: flex;
+        align-items: flex-start;
+        gap: 9px;
+        padding: 8px 2px;
+        border-bottom: 1px solid var(--lx-line);
+    }
+
+    .lx-valrow .ic-ok {
+        color: #1f8a53;
+    }
+
+    .lx-valrow .ic-fail {
+        color: #c02630;
+    }
+
+    .lx-valrow .ic-na {
+        color: var(--lx-faint);
+    }
+
+    .lx-valrow i {
+        margin-top: 2px;
+    }
+
+    .lx-valrow .vn {
+        font-weight: 600;
+        font-size: .86rem;
+    }
+
+    .lx-valrow .vd {
+        font-size: .78rem;
+        color: var(--lx-muted);
+    }
 </style>
 <div class="lx-panel-head">
     <span class="lx-ico"><i class="fa-solid fa-file-invoice-dollar"></i></span>
@@ -73,10 +162,10 @@
         <span class="input-group-text"><i class="fa-solid fa-magnifying-glass"></i></span>
         <input type="text" class="form-control" id="lxSearch" placeholder="Buscar por emisor, RFC o categoría…">
     </div>
-    <button type="button" class="btn btn-lx-ok ms-auto" id="btnValidarTodas">
+    <button type="button" class="btn btn-lx-ok" id="btnValidarTodas">
         <i class="fa-solid fa-shield-halved me-1"></i> Validar facturas
     </button>
-    <span class="ms-auto d-none" style="font-size:.82rem;color:var(--lx-muted)" data-tile="count">0 gastos</span>
+    <span class="ms-auto" style="font-size:.82rem;color:var(--lx-muted)" data-tile="count">0 gastos</span>
 </div>
 
 {{-- Table --}}
@@ -155,6 +244,10 @@
                         <label class="form-label" for="mJustificacion">Justificación</label>
                         <textarea class="form-control" id="mJustificacion" rows="2" placeholder="Motivo del gasto"></textarea>
                     </div>
+                    <div>
+                        <label class="form-label" for="mArchivoSf">Comprobante (PDF/imagen) <span style="font-weight:400;color:var(--lx-faint)">(opcional)</span></label>
+                        <input type="file" class="form-control" id="mArchivoSf" accept=".pdf,application/pdf,image/*">
+                    </div>
                 </div>
 
                 {{-- Con factura (XML + optional PDF) --}}
@@ -164,8 +257,8 @@
                         <input type="file" class="form-control" id="mXml" accept=".xml,text/xml">
                     </div>
                     <div>
-                        <label class="form-label" for="mPdf">Archivo PDF <span style="font-weight:400;color:var(--lx-faint)">(opcional)</span></label>
-                        <input type="file" class="form-control" id="mPdf" accept="application/pdf,.pdf">
+                        <label class="form-label" for="mPdf">Archivo PDF/imagen <span style="font-weight:400;color:var(--lx-faint)">(opcional)</span></label>
+                        <input type="file" class="form-control" id="mPdf" accept=".pdf,application/pdf,image/*">
                     </div>
                     <p style="font-size:.78rem;color:var(--lx-faint);margin:0">
                         El importe, fecha, emisor y UUID se extraen del XML automáticamente;
@@ -186,7 +279,7 @@
     <div class="modal-dialog modal-dialog-centered modal-lg">
         <div class="modal-content">
             <div class="modal-header lx-modal-head">
-                <h3 class="modal-title h5 mb-0" id="modalValidacionTitle">Validación fiscal (Venvers)</h3>
+                <h3 class="modal-title h5 mb-0" id="modalValidacionTitle">Validación fiscal (SAT)</h3>
                 <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Cerrar"></button>
             </div>
             <div class="modal-body">
