@@ -75,6 +75,22 @@
         color: var(--lx-muted);
     }
 
+    /* Short Venvers message under the validation chip. */
+    .lx-valmsg {
+        font-size: .68rem;
+        color: var(--lx-muted);
+        margin-top: 3px;
+        max-width: 190px;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        font-style: italic;
+    }
+
+    .msg_danger {
+        color: #c02630;
+    }
+
     .lx-valrow {
         display: flex;
         align-items: flex-start;
@@ -113,8 +129,8 @@
     <span class="lx-ico"><i class="fa-solid fa-file-invoice-dollar"></i></span>
     <div>
         <h2>Gestión de gastos</h2>
-        <p>Arrastra los XML de tus facturas o captura gastos sin comprobante.
-            El sistema lee el CFDI y clasifica cada línea.</p>
+        <p>Arrastra los XML (y PDF) de tus facturas o captura gastos sin comprobante.
+            El sistema lee el CFDI, empareja el PDF por nombre y clasifica cada línea.</p>
     </div>
 </div>
 
@@ -143,10 +159,10 @@
         <label class="lx-drop h-100 mb-0" id="lxDrop">
             <span class="lx-drop__big"><i class="fa-solid fa-cloud-arrow-down"></i></span>
             <span>
-                <span class="lx-drop__t">Arrastra tus archivos XML aquí</span>
-                <span class="lx-drop__d">o <b>haz clic para seleccionar</b> · CFDI 4.0 · se lee fecha, importe, emisor y UUID</span>
+                <span class="lx-drop__t">Arrastra tus archivos XML y PDF aquí</span>
+                <span class="lx-drop__d">o <b>haz clic para seleccionar</b> · CFDI 4.0 · el PDF se empareja con el XML del mismo nombre</span>
             </span>
-            <input type="file" id="lxXmlInput" accept=".xml,text/xml" multiple hidden>
+            <input type="file" id="lxXmlInput" accept=".xml,text/xml,.pdf,application/pdf" multiple hidden>
         </label>
     </div>
     <div class="col-lg-4 d-flex flex-column gap-2 justify-content-center">
@@ -162,10 +178,10 @@
         <span class="input-group-text"><i class="fa-solid fa-magnifying-glass"></i></span>
         <input type="text" class="form-control" id="lxSearch" placeholder="Buscar por emisor, RFC o categoría…">
     </div>
-    <button type="button" class="btn btn-lx-ok" id="btnValidarTodas">
+    <button type="button" class="btn btn-lx-ok ms-auto" id="btnValidarTodas">
         <i class="fa-solid fa-shield-halved me-1"></i> Validar facturas
     </button>
-    <span class="ms-auto" style="font-size:.82rem;color:var(--lx-muted)" data-tile="count">0 gastos</span>
+    <span class="ms-auto d-none" style="font-size:.82rem;color:var(--lx-muted)" data-tile="count">0 gastos</span>
 </div>
 
 {{-- Table --}}

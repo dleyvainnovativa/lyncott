@@ -120,17 +120,27 @@ class ComprobacionController extends Controller
             return response()->json(['ok' => false, 'message' => 'No se pudo contactar el servicio de validación.'], 502);
         }
 
-        if (! $resp->ok()) {
-            Log::warning('Venvers request failed', ['error' => ($resp->json()), 'status' => $resp->status()]);
-            return response()->json([
-                'ok'      => false,
-                'message' => 'El servicio de validación respondió con un error (' . $resp->status() . ').',
-            ], 502);
-        } else {
-            Log::info('Venvers request succeeded', ['response' => ($resp->json()), 'status' => $resp->status()]);
+        $json = (array) $resp->json();
+
+        if ($resp->ok()) {
+            Log::info('Venvers request succeeded', ['response' => $json, 'status' => $resp->status()]);
+            return response()->json(\App\Services\ValidacionFiscal::normalize($json));
         }
 
-        return response()->json(\App\Services\ValidacionFiscal::normalize((array) $resp->json()));
+        Log::warning('Venvers request failed', ['error' => $json, 'status' => $resp->status()]);
+
+        // A 400 with a structured body (data.errorCode + mensaje) is a service /
+        // license error, NOT a transport failure: surface it as a "no_validado"
+        // result so the message reaches the UI instead of a generic error chip.
+        if ($resp->status() === 400 && ! empty($json['data'])) {
+            return response()->json(\App\Services\ValidacionFiscal::normalize($json));
+        }
+
+        // Genuine failure (5xx, non-JSON, etc.) -> retryable "Error" chip.
+        return response()->json([
+            'ok'      => false,
+            'message' => 'El servicio de validación respondió con un error (' . $resp->status() . ').',
+        ], 502);
     }
 
     /** Decode a (possibly data-URI) base64 string to raw XML text. */

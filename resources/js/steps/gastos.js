@@ -66,12 +66,32 @@ export function initGastos(Lx) {
     if (v.status === 'loading') {
       return '<td data-label="Validación"><span class="lx-val lx-val-loading"><i class="fa-solid fa-spinner fa-spin"></i> Validando…</span></td>';
     }
-    if (v.status === 'valido' || v.status === 'invalido') {
+    if (v.status === 'valido' || v.status === 'invalido' || v.status === 'no_validado') {
       const dup = v.data && v.data.duplicado;
-      const cls = v.status === 'valido' ? (dup ? 'lx-val-warn' : 'lx-val-ok') : 'lx-val-bad';
-      const ico = v.status === 'valido' ? (dup ? 'fa-triangle-exclamation' : 'fa-circle-check') : 'fa-circle-xmark';
-      const txt = v.status === 'valido' ? (dup ? 'Duplicado' : 'Válido') : 'Inválido';
-      return `<td data-label="Validación"><button type="button" class="lx-val lx-valchip ${cls}" data-valshow="${r.id}" title="Ver detalle"><i class="fa-solid ${ico}"></i> ${txt}</button></td>`;
+      let cls, ico, txt, msg_class;
+      if (v.status === 'valido') {
+        cls = dup ? 'lx-val-ok' : 'lx-val-ok';
+        ico = dup ? 'fa-circle-check' : 'fa-circle-check';
+        txt = dup ? 'Factura válida' : 'Factura válida';
+        msg_class = dup ? 'msg_danger' : '';
+      } else if (v.status === 'no_validado') {
+        // Service / license error (errorCode): the invoice wasn't actually checked.
+        cls = 'lx-val-bad';
+        ico = 'fa-circle-xmark';
+        txt = 'Factura inválida';
+        msg_class = '';
+      } else {
+        cls = 'lx-val-bad';
+        ico = 'fa-circle-xmark';
+        txt = 'Factura inválida';
+        msg_class = '';
+      }
+      // Subtitle: the short Venvers message (full text in the tooltip + modal).
+      const msg = (v.data && v.data.mensaje) || '';
+      const sub = msg
+        ? `<div class="lx-valmsg ${msg_class}" title="${esc((v.data && v.data.mensaje_full) || msg)}">${esc(msg)}</div>`
+        : '';
+      return `<td data-label="Validación"><button type="button" class="lx-val lx-valchip ${cls}" data-valshow="${r.id}" title="Ver detalle"><i class="fa-solid ${ico}"></i> ${txt}</button>${sub}</td>`;
     }
     if (v.status === 'error') {
       // Passive chip — re-validation happens only through "Validar todas".
@@ -97,8 +117,10 @@ export function initGastos(Lx) {
     r.val = { status: 'loading' }; render();
     try {
       const res = await Lx.http.post(window.LX_ROUTES.cfdiValidar, { xmlB64: r.xmlB64, uuid: r.uuid || '' });
-      r.val = { status: res.status === 'valido' ? 'valido' : 'invalido', data: res };
-      if (r.uuid) valCache.set(r.uuid, res);
+      const st = ['valido', 'invalido', 'no_validado'].includes(res.status) ? res.status : 'invalido';
+      r.val = { status: st, data: res };
+      // Don't cache a service/license error — it's transient (fix it and retry).
+      if (r.uuid && st !== 'no_validado') valCache.set(r.uuid, res);
       render(); return null;
     } catch (e) {
       r.val = { status: 'error', msg: e.message || 'No se pudo validar.' };
@@ -109,7 +131,7 @@ export function initGastos(Lx) {
 
   async function validarTodas() {
     const pend = data.filter((r) => r.tipo === 'cf' && r.xmlB64 &&
-      (!r.val || r.val.status === 'idle' || r.val.status === 'error'));
+      (!r.val || r.val.status === 'idle' || r.val.status === 'error' || r.val.status === 'no_validado'));
     if (!pend.length) { Lx.toast.ok('No hay comprobantes pendientes por validar.'); return; }
 
     const btn = panel.querySelector('#btnValidarTodas');
@@ -133,10 +155,20 @@ export function initGastos(Lx) {
     const d = r.val.data;
     const head = panel.querySelector('#valHead');
     const body = panel.querySelector('#valBody');
-    const chipCls = d.status === 'valido' ? (d.duplicado ? 'lx-val-warn' : 'lx-val-ok') : 'lx-val-bad';
-    const chipTxt = d.status === 'valido' ? (d.duplicado ? 'Válido (duplicado)' : 'Válido fiscal') : 'No válido';
+    let chipCls, chipTxt;
+    if (d.status === 'valido') {
+      chipCls = d.duplicado ? 'lx-val-warn' : 'lx-val-ok';
+      chipTxt = d.duplicado ? 'Factura válida' : 'Factura válida';
+    } else if (d.status === 'no_validado') {
+      chipCls = 'lx-val-bad';
+      chipTxt = 'Factura inválida';
+    } else {
+      chipCls = 'lx-val-bad';
+      chipTxt = 'No válido';
+    }
+    const detalle = d.mensaje_full || d.mensaje || '';
     head.innerHTML = `<span class="lx-valchip ${chipCls}">${esc(chipTxt)}</span>
-      ${d.mensaje ? `<div class="mt-2" style="font-size:.82rem;color:var(--lx-muted)">${esc(d.mensaje)}</div>` : ''}`;
+      ${detalle ? `<div class="mt-2" style="font-size:.82rem;color:var(--lx-muted)">${esc(detalle)}</div>` : ''}`;
     body.innerHTML = (d.checks || []).map((c) => `
       <div class="lx-valrow">
         <i class="fa-solid ${VAL_IC[c.estado] || VAL_IC.na}"></i>
@@ -172,6 +204,33 @@ export function initGastos(Lx) {
     const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
     return new TextDecoder('utf-8').decode(bytes);
   };
+
+  /* ---- XML ↔ PDF pairing by filename (basename, with a UUID fallback) ----
+     A PDF pairs with the XML row of the same basename ("factura1.pdf" ↔
+     "factura1.xml"), or whose CFDI UUID matches the PDF name (SAT's usual
+     convention). PDFs dropped before their XML wait in `pendingPdfs`. */
+  const pendingPdfs = new Map();  // basename(lower) -> File
+  const baseName = (n) => String(n || '').replace(/\.[^.]+$/, '').trim().toLowerCase();
+
+  const pdfMatchesRow = (bn, r) => r.tipo === 'cf' && !r.pdfB64 &&
+    (baseName(r.xmlName) === bn || (r.uuid && String(r.uuid).toLowerCase() === bn));
+
+  async function setRowPdf(r, file) {
+    try { r.pdfB64 = await fileToDataUri(file); r.pdfName = file.name; } catch {}
+  }
+  // Attach a loose PDF to an already-present row; false if nothing matches yet.
+  async function attachPdfToExistingRow(bn, file) {
+    const r = data.find((x) => pdfMatchesRow(bn, x));
+    if (!r) return false;
+    await setRowPdf(r, file); render();
+    return true;
+  }
+  // When a new XML row is created, pull a waiting PDF that matches it.
+  async function drainPendingFor(r) {
+    for (const [bn, file] of pendingPdfs) {
+      if (pdfMatchesRow(bn, r)) { pendingPdfs.delete(bn); await setRowPdf(r, file); return; }
+    }
+  }
 
   /* ---- CFDI 4.0 parse ---- */
   const localEls = (doc, name) => [...doc.getElementsByTagName('*')].filter((e) => e.localName === name);
@@ -236,18 +295,45 @@ export function initGastos(Lx) {
     }
 
     const cat = suggest(x.co, x.rfc);
-    data.push({
+    const row = {
       id: ++ID, tipo: 'cf', ...x, cat, auto: !!cat,
       justificacion: '', xmlName: file.name, xmlB64: uri, pdfName, pdfB64,
-    });
+    };
+    data.push(row);
+    if (!row.pdfB64) await drainPendingFor(row);   // a PDF dropped earlier may match
     render();
     Lx.toast.ok(`${file.name}: ${money(x.total)} — ${x.co}`);
   }
 
-  function readXmlFiles(fileList) {
-    [...fileList]
-      .filter((f) => /\.xml$/i.test(f.name) || f.type.includes('xml'))
-      .forEach((f) => addFromXmlFile(f));
+  // Intake handler: accepts XML + PDF, pairs them by filename.
+  async function readFiles(fileList) {
+    const files = [...fileList];
+    const isXml = (f) => /\.xml$/i.test(f.name) || f.type.includes('xml');
+    const isPdf = (f) => /\.pdf$/i.test(f.name) || f.type === 'application/pdf';
+
+    const xmls = files.filter(isXml);
+    const pdfs = files.filter(isPdf);
+
+    // Index this batch's PDFs by basename so each XML can grab its pair.
+    const pdfByBase = new Map();
+    pdfs.forEach((f) => pdfByBase.set(baseName(f.name), f));
+
+    for (const xf of xmls) {
+      const bn = baseName(xf.name);
+      const pf = pdfByBase.get(bn) || null;
+      if (pf) pdfByBase.delete(bn);
+      await addFromXmlFile(xf, pf);   // also drains the pending pool (UUID match)
+    }
+
+    // Leftover PDFs: attach to an existing row (basename/UUID), else park them.
+    let parked = 0;
+    for (const [bn, f] of pdfByBase) {
+      if (!(await attachPdfToExistingRow(bn, f))) { pendingPdfs.set(bn, f); parked++; }
+    }
+    if (parked) Lx.toast(`${parked} PDF en espera de su XML (se emparejan por nombre).`);
+
+    const ignored = files.length - xmls.length - pdfs.length;
+    if (ignored > 0) Lx.toast.error('Se ignoraron archivos que no son XML ni PDF.');
   }
 
   /* ---- render ---- */
@@ -343,7 +429,7 @@ export function initGastos(Lx) {
   searchEl.addEventListener('input', render);
 
   /* ---- drop zone ---- */
-  xmlInput.addEventListener('change', (e) => { readXmlFiles(e.target.files); xmlInput.value = ''; });
+  xmlInput.addEventListener('change', (e) => { readFiles(e.target.files); xmlInput.value = ''; });
   ['dragenter', 'dragover'].forEach((ev) => dropEl.addEventListener(ev, (e) => {
     e.preventDefault(); dropEl.classList.add('is-over');
   }));
@@ -352,7 +438,7 @@ export function initGastos(Lx) {
     if (ev === 'dragleave' && dropEl.contains(e.relatedTarget)) return;
     dropEl.classList.remove('is-over');
   }));
-  dropEl.addEventListener('drop', (e) => { if (e.dataTransfer.files.length) readXmlFiles(e.dataTransfer.files); });
+  dropEl.addEventListener('drop', (e) => { if (e.dataTransfer.files.length) readFiles(e.dataTransfer.files); });
 
   /* ---- modal ---- */
   let mode = 'sf';
