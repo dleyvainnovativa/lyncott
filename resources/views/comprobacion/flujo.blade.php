@@ -18,6 +18,9 @@
 
         // Catálogo de categorías (Anexo 2).
         window.LX_CATS = @json($categorias);
+
+        // Catálogo de centros de costos (code => label) para la lista de facturas.
+        window.LX_CENTROS = @json($centros);
     </script>
 @endpush
 

@@ -12,10 +12,11 @@ class Gasto extends Model
     protected $guarded = ['id'];
 
     protected $casts = [
-        'fecha'   => 'date',
-        'importe' => 'decimal:2',
-        'iva'     => 'decimal:2',
-        'total'   => 'decimal:2',
+        'fecha'        => 'date',
+        'importe'      => 'decimal:2',
+        'iva'          => 'decimal:2',
+        'isr_retenido' => 'decimal:2',
+        'total'        => 'decimal:2',
     ];
 
     public function comprobacion(): BelongsTo

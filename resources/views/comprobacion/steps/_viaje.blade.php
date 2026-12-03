@@ -66,6 +66,12 @@
                 </select>
             </div>
 
+            {{-- Correo del usuario de carga (quien captura la comprobación) --}}
+            <div class="col-md-6" data-field="correo_usuario_carga">
+                <label class="form-label" for="correo_usuario_carga">Correo de usuario de carga <span class="lx-req" data-req="correo_usuario_carga"></span></label>
+                <input type="email" class="form-control" id="correo_usuario_carga" name="correo_usuario_carga" placeholder="usuario@empresa.com" autocomplete="off">
+            </div>
+
             {{-- Sucursal (renombrado a "Destino / Concepto" en el flujo de anticipo vía JS) --}}
             <div class="col-md-6" data-field="sucursal">
                 <label class="form-label" for="sucursal" data-label="sucursal">Sucursal <span class="lx-req" data-req="sucursal"></span></label>

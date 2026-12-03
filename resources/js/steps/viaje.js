@@ -15,14 +15,14 @@ const FLOW = {
     // Monto moves to the "Desglose" step; banco/referencia/moneda/clabe are hidden for anticipo.
     hide:     ['folio_anticipo', 'monto_anticipo', 'banco', 'referencia', 'moneda', 'clabe'],
     required: ['centro_costos', 'sucursal', 'tipo_gasto', 'fecha_dispersacion'],
-    optional: ['observaciones'],
+    optional: ['correo_usuario_carga', 'observaciones'],
     clabeDigits: false,
   },
   comprobacion: {
     // Banco/referencia/moneda/clabe are hidden in both flows now (defaults sent server-side).
     hide:     ['monto_anticipo', 'fecha_dispersacion', 'banco', 'referencia', 'moneda', 'clabe'],
     required: [],
-    optional: ['folio_anticipo', 'tipo_gasto', 'centro_costos', 'sucursal', 'observaciones'],
+    optional: ['folio_anticipo', 'tipo_gasto', 'centro_costos', 'correo_usuario_carga', 'sucursal', 'observaciones'],
     clabeDigits: false,
   },
 };
@@ -119,7 +119,7 @@ export function initViaje(Lx) {
   function applyFlow(state) {
     flujo = state.flujo || 'comprobacion';
     const cfg = FLOW[flujo];
-    const allFields = ['monto_anticipo', 'folio_anticipo', 'tipo_gasto', 'centro_costos', 'banco', 'clabe', 'sucursal', 'referencia', 'moneda', 'fecha_dispersacion', 'observaciones'];
+    const allFields = ['monto_anticipo', 'folio_anticipo', 'tipo_gasto', 'centro_costos', 'correo_usuario_carga', 'banco', 'clabe', 'sucursal', 'referencia', 'moneda', 'fecha_dispersacion', 'observaciones'];
 
     // "Sucursal" is "Destino / Concepto" in the anticipo flow. Rebuild the label
     // (keeping its required marker) before the loop fills the marker text.

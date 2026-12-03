@@ -21,6 +21,10 @@ export function initGastos(Lx) {
   const SIN = Array.isArray(RAW.sin_factura) ? RAW.sin_factura : [];
   const FALLBACK = ['HOTEL', 'TRANSPORTACION AEREA', 'ALIMENTOS', 'VARIOS'];
 
+  // Centros de costos (code => label) for the per-invoice column.
+  const CENTROS = (window.LX_CENTROS && typeof window.LX_CENTROS === 'object') ? window.LX_CENTROS : {};
+  const centroDefault = () => (Lx.Wizard.state.viaje && Lx.Wizard.state.viaje.centro_costos) || '';
+
   const tipoGasto = () => (Lx.Wizard.state.viaje && Lx.Wizard.state.viaje.tipo_gasto) || '';
   const conList = () => CON[tipoGasto()] || Object.values(CON)[0] || FALLBACK;
   // Options for a given row: sin-factura -> flat list; con-factura -> tipo catalog.
@@ -62,6 +66,10 @@ export function initGastos(Lx) {
   function valCell(r) {
     const hasXml = r.tipo === 'cf' && !!r.xmlB64;
     if (!hasXml) return '<td data-label="Validación" class="lx-tnum"><span class="lx-val lx-val-na">N/A</span></td>';
+    // Needs both files: without the PDF it can't go to Venvers (takes precedence).
+    if (!r.pdfB64) {
+      return '<td data-label="Validación"><span class="lx-val lx-valchip lx-val-bad" title="Adjunta el PDF de la factura para poder validarla"><i class="fa-solid fa-triangle-exclamation"></i> Falta PDF</span></td>';
+    }
     const v = r.val || { status: 'idle' };
     if (v.status === 'loading') {
       return '<td data-label="Validación"><span class="lx-val lx-val-loading"><i class="fa-solid fa-spinner fa-spin"></i> Validando…</span></td>';
@@ -108,6 +116,14 @@ export function initGastos(Lx) {
     const r = data.find((x) => String(x.id) === String(id));
     if (!r || r.tipo !== 'cf' || !r.xmlB64) return null;
 
+    // Both files required: no PDF -> can't validate with Venvers.
+    if (!r.pdfB64) {
+      r.val = { status: 'falta_pdf' };
+      if (!silent) Lx.toast.error('Adjunta el PDF de la factura para poder validarla.');
+      render();
+      return { faltaPdf: true };
+    }
+
     if (r.uuid && valCache.has(r.uuid)) {
       const cached = valCache.get(r.uuid);
       r.val = { status: cached.status, data: cached };
@@ -130,9 +146,22 @@ export function initGastos(Lx) {
   }
 
   async function validarTodas() {
-    const pend = data.filter((r) => r.tipo === 'cf' && r.xmlB64 &&
-      (!r.val || r.val.status === 'idle' || r.val.status === 'error' || r.val.status === 'no_validado'));
-    if (!pend.length) { Lx.toast.ok('No hay comprobantes pendientes por validar.'); return; }
+    const cf = data.filter((r) => r.tipo === 'cf' && r.xmlB64);
+
+    // Rows missing their PDF can't be validated — flag them and warn once.
+    const sinPdf = cf.filter((r) => !r.pdfB64);
+    if (sinPdf.length) {
+      sinPdf.forEach((r) => { r.val = { status: 'falta_pdf' }; });
+      render();
+      Lx.toast.error(`${sinPdf.length} factura(s) sin PDF: adjunta el PDF para poder validarlas.`);
+    }
+
+    const pend = cf.filter((r) => r.pdfB64 &&
+      (!r.val || ['idle', 'error', 'no_validado', 'falta_pdf'].includes(r.val.status)));
+    if (!pend.length) {
+      if (!sinPdf.length) Lx.toast.ok('No hay comprobantes pendientes por validar.');
+      return;
+    }
 
     const btn = panel.querySelector('#btnValidarTodas');
     let firstErr = null;
@@ -357,6 +386,9 @@ export function initGastos(Lx) {
     if (cs.length === 1) data.forEach((r) => {
       if (!r.tarjeta_id) { r.tarjeta_id = cs[0].id; r.tarjeta_nombre = cs[0].nombre; r.tarjeta_numero = cs[0].numero; }
     });
+    // Default each row's centro de costos to the trip's centro (editable per row).
+    const centroDef = centroDefault();
+    if (centroDef) data.forEach((r) => { if (!r.centro_costos) r.centro_costos = centroDef; });
 
     rowsEl.innerHTML = list.length ? list.map((r) => {
       const catList = catsFor(r);
@@ -365,10 +397,17 @@ export function initGastos(Lx) {
           ? (offList ? `<option value="${esc(r.cat)}" selected>${esc(r.cat)}</option>` : '')
           : '<option value="" selected>— selecciona —</option>') +
         catList.map((c) => `<option ${c === r.cat ? 'selected' : ''}>${esc(c)}</option>`).join('');
+      // Centro de costos options (editable per invoice).
+      const centroOpts = '<option value="">— centro —</option>' +
+        Object.entries(CENTROS).map(([code, label]) =>
+          `<option value="${esc(code)}" ${String(r.centro_costos) === String(code) ? 'selected' : ''}>${esc(label)}</option>`).join('');
+      // Parsed taxes from the CFDI (fall back to the derived IVA when absent).
+      const ivaVal = r.tipo === 'cf' ? (r.iva_trasladado != null ? r.iva_trasladado : ivaOf(r)) : null;
+      const isrVal = r.tipo === 'cf' ? (r.isr_retenido != null ? r.isr_retenido : 0) : null;
       const chips = r.tipo === 'cf' ? `
         <div class="mt-1 d-flex gap-1">
           <span class="lx-pill lx-pill--cf" title="${esc(r.xmlName || '')}"><i class="fa-solid fa-code"></i> XML</span>
-          <span class="lx-pill ${r.pdfB64 ? 'lx-pill--cf' : 'lx-pill--sf'}" title="${esc(r.pdfName || 'Sin PDF')}"><i class="fa-regular fa-file-pdf"></i> PDF</span>
+          <span class="lx-pill ${r.pdfB64 ? 'lx-pill--cf' : 'lx-pill--danger'}" title="${esc(r.pdfName || 'Sin PDF')}"><i class="fa-regular fa-file-pdf"></i> PDF</span>
         </div>` : '';
       return `<tr>
         <td data-label="Tipo"><span class="lx-pill ${r.tipo === 'cf' ? 'lx-pill--cf' : 'lx-pill--sf'}">
@@ -380,15 +419,17 @@ export function initGastos(Lx) {
         <td data-label="Categoría">
           <select class="lx-cat ${r.auto ? 'is-auto' : ''}" data-id="${r.id}" aria-label="Categoría">${opts}</select>
           ${r.auto ? '<div class="lx-autobadge"><i class="fa-solid fa-wand-magic-sparkles"></i> auto</div>' : ''}</td>
+        <td data-label="Centro de costos"><select class="lx-centro form-select form-select-sm lx-centrosel" data-id="${r.id}" aria-label="Centro de costos">${centroOpts}</select></td>
         ${showCard ? cardCell(r, cs) : ''}
         <td data-label="Importe" class="lx-num">${money(r.total)}</td>
-        <td data-label="IVA" class="lx-num" style="color:var(--lx-muted)">${money(ivaOf(r))}</td>
+        <td data-label="IVA" class="lx-num" style="color:var(--lx-muted)">${ivaVal == null ? '—' : money(ivaVal)}</td>
+        <td data-label="ISR Ret." class="lx-num" style="color:var(--lx-muted)">${isrVal == null ? '—' : money(isrVal)}</td>
         ${valCell(r)}
         <td class="lx-actcell">${isLocked(r)
           ? '<span class="lx-del is-locked" title="Comprobante validado: no se puede eliminar"><i class="fa-solid fa-lock"></i></span>'
           : `<button type="button" class="lx-del" data-del="${r.id}" aria-label="Eliminar"><i class="fa-solid fa-trash-can"></i></button>`}</td>
       </tr>`;
-    }).join('') : `<tr><td colspan="${showCard ? 9 : 8}" class="lx-empty">Aún no hay gastos. Arrastra un XML o agrega un gasto sin factura.</td></tr>`;
+    }).join('') : `<tr><td colspan="${showCard ? 11 : 10}" class="lx-empty">Aún no hay gastos. Arrastra un XML o agrega un gasto sin factura.</td></tr>`;
 
     totals();
     panel.querySelector('[data-tile="count"]').textContent = `${data.length} ${data.length === 1 ? 'gasto' : 'gastos'}`;
@@ -422,6 +463,8 @@ export function initGastos(Lx) {
   rowsEl.addEventListener('change', (e) => {
     const s = e.target.closest('.lx-cat');
     if (s) { const r = data.find((x) => String(x.id) === s.dataset.id); if (r) { r.cat = s.value; r.auto = false; } render(); return; }
+    const cen = e.target.closest('.lx-centro');
+    if (cen) { const r = data.find((x) => String(x.id) === cen.dataset.id); if (r) r.centro_costos = cen.value; return; }
     const tc = e.target.closest('.lx-tarjeta');
     if (tc) {
       const r = data.find((x) => String(x.id) === tc.dataset.id);
@@ -519,7 +562,15 @@ export function initGastos(Lx) {
       // Every con-factura row must be validated and válido before the summary.
       // A Venvers duplicate counts as válido (status 'valido'), so it passes.
       const cf = data.filter((r) => r.tipo === 'cf' && r.xmlB64);
-      const porValidar = cf.filter((r) => !r.val || ['idle', 'error', 'no_validado'].includes(r.val.status));
+
+      // Both files required: a con-factura row without its PDF can't be validated.
+      const sinPdf = cf.filter((r) => !r.pdfB64);
+      if (sinPdf.length) {
+        Lx.toast.error(`Adjunta el PDF de ${sinPdf.length} factura(s): sin PDF no se pueden validar.`);
+        return false;
+      }
+
+      const porValidar = cf.filter((r) => !r.val || ['idle', 'error', 'no_validado', 'falta_pdf'].includes(r.val.status));
       const enCurso    = cf.filter((r) => r.val && r.val.status === 'loading');
 
       if (porValidar.length) {

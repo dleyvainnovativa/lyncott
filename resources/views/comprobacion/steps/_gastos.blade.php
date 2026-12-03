@@ -91,6 +91,23 @@
         color: #c02630;
     }
 
+    /* PDF pill when the file is missing: danger (not muted) so it stands out. */
+    .lx-pill--danger {
+        background: rgba(212, 37, 49, .12);
+        color: #c02630;
+    }
+
+    /* Per-row Centro de costos select in the invoice list. */
+    .lx-centrosel {
+        min-width: 150px;
+        max-width: 230px;
+        font-size: .82rem;
+    }
+
+    .lx-table td[data-label="Centro de costos"] {
+        white-space: nowrap;
+    }
+
     .lx-valrow {
         display: flex;
         align-items: flex-start;
@@ -194,9 +211,11 @@
                     <th>Fecha</th>
                     <th>Emisor</th>
                     <th>Categoría</th>
+                    <th>Centro de costos</th>
                     <th class="js-card-col" hidden>Tarjeta</th>
                     <th style="text-align:right">Importe</th>
                     <th style="text-align:right">IVA</th>
+                    <th style="text-align:right">ISR Ret.</th>
                     <th style="text-align:right">Validación</th>
                     <th></th>
                 </tr>
