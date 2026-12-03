@@ -289,6 +289,13 @@ export function initGastos(Lx) {
       return;
     }
 
+    // Reject a CFDI already captured in this list (same UUID) — no duplicate rows.
+    if (x.uuid && data.some((r) => r.tipo === 'cf' && r.uuid &&
+        String(r.uuid).toUpperCase() === String(x.uuid).toUpperCase())) {
+      Lx.toast.error(`${file.name}: esta factura ya está en la lista (UUID repetido).`);
+      return;
+    }
+
     let pdfB64 = null, pdfName = null;
     if (pdfFile) {
       try { pdfB64 = await fileToDataUri(pdfFile); pdfName = pdfFile.name; } catch {}
@@ -508,6 +515,27 @@ export function initGastos(Lx) {
     },
     validate() {
       if (!data.length) { Lx.toast.error('Agrega al menos un gasto para continuar.'); return false; }
+
+      // Every con-factura row must be validated and válido before the summary.
+      // A Venvers duplicate counts as válido (status 'valido'), so it passes.
+      const cf = data.filter((r) => r.tipo === 'cf' && r.xmlB64);
+      const porValidar = cf.filter((r) => !r.val || ['idle', 'error', 'no_validado'].includes(r.val.status));
+      const enCurso    = cf.filter((r) => r.val && r.val.status === 'loading');
+
+      if (porValidar.length) {
+        // Warn only — don't reprocess. Validation runs when they click "Validar facturas".
+        Lx.toast.error('Valida las facturas con "Validar facturas" antes de continuar.');
+        return false;
+      }
+      if (enCurso.length) {
+        Lx.toast('Espera a que terminen de validarse las facturas…'); return false;
+      }
+      const invalidas = cf.filter((r) => r.val.status !== 'valido');
+      if (invalidas.length) {
+        Lx.toast.error(`Hay ${invalidas.length} factura(s) inválida(s). Corrígelas o elimínalas para continuar.`);
+        return false;
+      }
+
       if (cards().length > 1 && data.some((r) => !r.tarjeta_id)) {
         Lx.toast.error('Selecciona la tarjeta para cada gasto.'); return false;
       }

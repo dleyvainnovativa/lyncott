@@ -86,7 +86,10 @@ class ValidacionFiscal
             ];
         }
 
-        $esValido = (bool) ($data['esValido'] ?? false);
+        // A Venvers duplicate ("Comprobante nuevo" = 0) counts as valid: the CFDI
+        // is fiscally fine, it was simply registered before. Force the valid status
+        // so it clears the "validate before continuing" gate; the UI still flags it.
+        $esValido = $duplicado ? true : (bool) ($data['esValido'] ?? false);
         $raw      = self::cleanMensaje((string) ($data['mensaje'] ?? ''));
 
         // Short display message for the cell: duplicate -> "Factura repetida";
