@@ -23,10 +23,10 @@ class SmartkerPayloadBuilder
      * @param  array|null $principalFile   ['fileName'=>, 'extension'=>, 'base64'=>dataUri]
      * @return array{payload: array, file_count: int}
      */
-    public static function build(Comprobacion $c, string $flujo, iterable $gastos = [], array $filesByGastoId = [], ?array $principalFile = null, array $extraFiles = []): array
+    public static function build(Comprobacion $c, string $flujo, iterable $gastos = [], array $filesByGastoId = [], ?array $principalFile = null, array $extraFiles = [], ?string $autorizador = null): array
     {
         $map    = config("smartker.fields.{$flujo}", []);
-        $values = self::values($c, $flujo);
+        $values = self::values($c, $flujo, $autorizador);
 
         $attributes = [];
         $fileCount  = 0;
@@ -39,6 +39,10 @@ class SmartkerPayloadBuilder
                 [$tableAttr, $cnt] = self::tableAttribute($gastos, $filesByGastoId, $cardLabel);
                 $attributes[] = $tableAttr;
                 $fileCount += $cnt;
+                continue;
+            }
+            // Skip optional fields whose Smartker fieldId isn't configured yet (e.g. correo_empleado).
+            if ($fieldId === null || $fieldId === '' || $fieldId === false) {
                 continue;
             }
             $attributes[] = self::attr($fieldId, $values[$name] ?? '');
@@ -76,7 +80,7 @@ class SmartkerPayloadBuilder
     /* ----------------------------------------------------------------- helpers */
 
     /** Logical name => value, for both flows. */
-    private static function values(Comprobacion $c, string $flujo): array
+    private static function values(Comprobacion $c, string $flujo, ?string $autorizador = null): array
     {
         // Anticipo breakdown (desglose). "Otros" is a repeater in the UI but a single
         // Smartker field (46): send the sum, and fold the line descriptions into observaciones.
@@ -91,12 +95,11 @@ class SmartkerPayloadBuilder
             $otrosDesc[] = ($desc !== '' ? $desc : 'Otros') . ': $' . number_format($m, 2);
         }
         $observaciones = $c->observaciones;
-        $autorizador = 1;
-        // if ($flujo === 'anticipo') {
-        //     $autorizador = "correo@lyncott.com";
-        // } else {
-        //     $autorizador = "correo@lyncott.com";
-        // }
+        // Autorizador: the Smartker user id matched by email (resolved in the controller),
+        // or the configured fallback when the match found nothing.
+        $autorizadorVal = ($autorizador !== null && $autorizador !== '')
+            ? $autorizador
+            : (string) config('smartker.default_autorizador', '');
         if ($flujo === 'anticipo' && $otrosDesc) {
             $observaciones = trim(($observaciones ? $observaciones . ' | ' : '') . 'Otros — ' . implode('; ', $otrosDesc));
         }
@@ -106,17 +109,17 @@ class SmartkerPayloadBuilder
             'nombre_empleado' => $c->nombre_empleado,
             'desde'           => $c->fecha_salida?->toDateString() ?? '',
             'hasta'           => $c->fecha_regreso?->toDateString() ?? '',
-            'folio_anticipo'  => $c->folio_anticipo ?: 'FOLIO DE PRUEBA',
+            'folio_anticipo'  => $c->folio_anticipo ?? 'prueba_f',
             'tipo_gasto'      => $c->tipo_gasto,
             'observaciones'   => $observaciones,
             'departamento'    => $c->departamento,
             'centro_costos'   => $c->centro_costos,
-            'clabe'           => $c->clabe ?: '123456789012345678',
-            'sucursal'        => $c->sucursal_cedis,
-            'banco'           => $c->banco ?: 'BANCO DE PRUEBA',
+            'clabe'           => $c->clabe ?? 'prueba_c',
+            'sucursal'        => $c->sucursal_cedis ?? 'prueba_s',
+            'banco'           => $c->banco ?? 'prueba_b',
             'monto'           => self::num($flujo === 'anticipo' ? $c->monto_anticipo : $c->monto_comprobacion),
             'moneda'          => $c->moneda ?: 'MXN',
-            'referencia'      => $c->referencia ?: 'REFERENCIA DE PRUEBA',
+            'referencia'      => $c->referencia ?? 'prueba_r',
             'tarjeta'         => trim((string) ($c->tarjeta_nombre ?? '')
                 . (($c->tarjeta_numero ?? '') ? ' · ' . $c->tarjeta_numero : '')),
             // Desglose del anticipo (Smartker 43-47).
@@ -124,7 +127,8 @@ class SmartkerPayloadBuilder
             'desglose_pasajes'   => self::num($d['pasajes'] ?? 0),
             'desglose_peajes'    => self::num($d['peajes'] ?? 0),
             'desglose_otros'     => self::num($otrosSum),
-            'autorizador'     => $autorizador,
+            'autorizador'     => $autorizadorVal,
+            'correo_empleado' => $c->correo_usuario_carga,
             'fecha_dispersacion' => $c->fecha_dispersacion?->toDateString() ?? '',
         ];
     }

@@ -67,8 +67,9 @@ export function initGastos(Lx) {
     const hasXml = r.tipo === 'cf' && !!r.xmlB64;
     if (!hasXml) return '<td data-label="Validación" class="lx-tnum"><span class="lx-val lx-val-na">N/A</span></td>';
     // Needs both files: without the PDF it can't go to Venvers (takes precedence).
+    // Shown as the neutral "Pendiente" badge; the red PDF pill flags the missing file.
     if (!r.pdfB64) {
-      return '<td data-label="Validación"><span class="lx-val lx-valchip lx-val-bad" title="Adjunta el PDF de la factura para poder validarla"><i class="fa-solid fa-triangle-exclamation"></i> Falta PDF</span></td>';
+      return '<td data-label="Validación"><span class="lx-val lx-val-na" title="Adjunta el PDF para poder validar"><i class="fa-regular fa-clock"></i> Pendiente</span></td>';
     }
     const v = r.val || { status: 'idle' };
     if (v.status === 'loading') {

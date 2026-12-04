@@ -13,16 +13,16 @@ import { Spanish } from 'flatpickr/dist/l10n/es.js';
 const FLOW = {
   anticipo: {
     // Monto moves to the "Desglose" step; banco/referencia/moneda/clabe are hidden for anticipo.
-    hide:     ['folio_anticipo', 'monto_anticipo', 'banco', 'referencia', 'moneda', 'clabe'],
+    hide:     ['folio_anticipo', 'monto_anticipo', 'correo_usuario_carga', 'banco', 'referencia', 'moneda', 'clabe'],
     required: ['centro_costos', 'sucursal', 'tipo_gasto', 'fecha_dispersacion'],
-    optional: ['correo_usuario_carga', 'observaciones'],
+    optional: ['observaciones'],
     clabeDigits: false,
   },
   comprobacion: {
     // Banco/referencia/moneda/clabe are hidden in both flows now (defaults sent server-side).
-    hide:     ['monto_anticipo', 'fecha_dispersacion', 'banco', 'referencia', 'moneda', 'clabe'],
+    hide:     ['monto_anticipo', 'fecha_dispersacion', 'correo_usuario_carga', 'banco', 'referencia', 'moneda', 'clabe'],
     required: [],
-    optional: ['folio_anticipo', 'tipo_gasto', 'centro_costos', 'correo_usuario_carga', 'sucursal', 'observaciones'],
+    optional: ['folio_anticipo', 'tipo_gasto', 'centro_costos', 'sucursal', 'observaciones'],
     clabeDigits: false,
   },
 };

@@ -24,6 +24,9 @@ return [
 
     'live' => env('SMARTKER_LIVE', false),
 
+    // Fallback autorizador value when the email match against user/get-all finds nothing.
+    'default_autorizador' => env('SMARTKER_DEFAULT_AUTORIZADOR', '1'),
+
     'public_key'  => env('SMARTKER_PUBLIC_KEY'),
     'private_key' => env('SMARTKER_PRIVATE_KEY'),
     'hostname'    => env('SMARTKER_HOSTNAME', 'intra'),
@@ -83,6 +86,9 @@ return [
             'tarjeta'         => 32,
             'banco'           => 33,
             'autorizador'           => 42,
+            // Correo del empleado (usuario de carga). Set the real Smartker fieldId in .env
+            // (SMARTKER_COMP_CORREO_FIELD); until then it is not emitted.
+            'correo_empleado'       => env('SMARTKER_COMP_CORREO_FIELD') ? (int) env('SMARTKER_COMP_CORREO_FIELD') : null,
         ],
 
         // Anticipo form — new Smartker IDs 1-16 (2026-11-24).
@@ -110,6 +116,8 @@ return [
             'desglose_otros'     => 46,   // suma de las líneas "otros"
             'fecha_dispersacion' => 47,
             'autorizador' => 41,
+            // Correo del empleado (usuario de carga). Set SMARTKER_ANT_CORREO_FIELD in .env.
+            'correo_empleado' => env('SMARTKER_ANT_CORREO_FIELD') ? (int) env('SMARTKER_ANT_CORREO_FIELD') : null,
         ],
     ],
 

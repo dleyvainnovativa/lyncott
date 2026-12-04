@@ -324,6 +324,22 @@ class ComprobacionController extends Controller
     /** Creates one Comprobación from a set of gastos (one card): persists, builds its PDF + Smartker submission. */
     private function procesarComprobacion(string $flujo, array $sol, array $viaje, array $gastos, array $desglose = []): array
     {
+        // Resolve the employee (by número) for the email + autorizador, from our DB
+        // (trusted) rather than the client-submitted solicitante payload.
+        $empleado = Empleado::where('numero_empleado', $sol['numero_empleado'] ?? '')->first();
+        $correoEmpleado    = $empleado?->correo ?: ($sol['correo'] ?? null);
+        $autorizadorCorreo = $empleado?->autorizador_correo ?: ($sol['autorizador_correo'] ?? null);
+
+        // Match the autorizador against Smartker's user directory -> Smartker user id.
+        $autorizadorId = \App\Services\SmartkerUsers::idByEmail($autorizadorCorreo);
+        if ($autorizadorCorreo && $autorizadorId === null) {
+            Log::warning('Autorizador sin coincidencia en Smartker; se usa el valor por defecto', [
+                'autorizador_correo' => $autorizadorCorreo,
+                'numero_empleado'    => $sol['numero_empleado'] ?? null,
+            ]);
+        }
+        $autorizadorArg = $autorizadorId !== null ? (string) $autorizadorId : null;
+
         // Anticipo "otros" attachments: keep base64 for the Smartker payload, but
         // persist only the stored path (so the DB JSON doesn't carry the file bytes).
         $otrosFiles = [];
@@ -365,7 +381,7 @@ class ComprobacionController extends Controller
             'tipo_solicitud'     => $flujo,
             'numero_empleado'    => $sol['numero_empleado'] ?? '',
             'nombre_empleado'    => $sol['nombre_completo'] ?? '',
-            'correo_usuario_carga' => $viaje['correo_usuario_carga'] ?? null,
+            'correo_usuario_carga' => $correoEmpleado,
             'rfc'                => $sol['rfc'] ?? null,
             'departamento'       => $sol['departamento'] ?? null,
             'gerencia'           => $sol['gerencia'] ?? null,
@@ -450,7 +466,7 @@ class ComprobacionController extends Controller
                 'base64'    => 'data:application/pdf;base64,' . base64_encode($pdfBytes),
             ];
 
-            $built = SmartkerPayloadBuilder::build($comprobacion, 'comprobacion', $comprobacion->gastos, $filesByGastoId, $principal);
+            $built = SmartkerPayloadBuilder::build($comprobacion, 'comprobacion', $comprobacion->gastos, $filesByGastoId, $principal, [], $autorizadorArg);
         } else {
             $pdfData  = $this->buildAnticipoPdfData($sol, $viaje, $desglose);
             $pdfBytes = Pdf::loadView('pdf.anticipo', $pdfData)->setPaper('letter')->output();
@@ -460,7 +476,7 @@ class ComprobacionController extends Controller
                 'base64'    => 'data:application/pdf;base64,' . base64_encode($pdfBytes),
             ];
 
-            $built = SmartkerPayloadBuilder::build($comprobacion, 'anticipo', [], [], $principal, $otrosFiles);
+            $built = SmartkerPayloadBuilder::build($comprobacion, 'anticipo', [], [], $principal, $otrosFiles, $autorizadorArg);
         }
 
         $sanitized  = SmartkerPayloadBuilder::sanitize($built['payload']);
