@@ -114,6 +114,7 @@ return [
             'desglose_pasajes'   => 44,
             'desglose_peajes'    => 45,
             'desglose_otros'     => 46,   // suma de las líneas "otros"
+            'tabla'              => true, // fieldId 79, desglose itemizado (concepto/total/archivo)
             'fecha_dispersacion' => 47,
             'autorizador' => 41,
             // Correo del empleado (usuario de carga). Set SMARTKER_ANT_CORREO_FIELD in .env.
@@ -131,7 +132,19 @@ return [
             'justificacion' => ['id' => 37, 'type' => 'text'],
             'cantidad'      => ['id' => 38, 'type' => 'text'],  // "1" per line in the sample
             'importe'       => ['id' => 39, 'type' => 'text'],
+            'isr'           => ['id' => 74, 'type' => 'text'],  // ISR retenido (0 en sin factura)
+            'iva'           => ['id' => 75, 'type' => 'text'],  // IVA del CFDI (0 en sin factura)
             'tarjeta'       => ['id' => 40, 'type' => 'text'],
+        ],
+    ],
+
+    // Desglose table (anticipo): fieldId 79 + its column fieldIds.
+    'tabla_anticipo' => [
+        'fieldId' => 79,
+        'columns' => [
+            'concepto' => ['id' => 76, 'type' => 'text'],
+            'total'    => ['id' => 77, 'type' => 'text'],
+            'archivo'  => ['id' => 78, 'type' => 'file'],
         ],
     ],
 

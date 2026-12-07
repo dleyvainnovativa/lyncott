@@ -340,19 +340,35 @@ class ComprobacionController extends Controller
         }
         $autorizadorArg = $autorizadorId !== null ? (string) $autorizadorId : null;
 
-        // Anticipo "otros" attachments: keep base64 for the Smartker payload, but
-        // persist only the stored path (so the DB JSON doesn't carry the file bytes).
-        $otrosFiles = [];
-        if ($flujo === 'anticipo' && ! empty($desglose['otros'])) {
-            foreach ($desglose['otros'] as $i => &$o) {
-                $uri = $o['archivo'] ?? null;
-                if (is_string($uri) && str_starts_with($uri, 'data:')) {
-                    $name = $o['archivo_nombre'] ?? ('otros-' . ($i + 1));
-                    $otrosFiles[] = [
-                        'fileName'  => $name,
-                        'extension' => '.' . (pathinfo($name, PATHINFO_EXTENSION) ?: 'bin'),
-                        'base64'    => $uri,
-                    ];
+        // Anticipo desglose table (Smartker 79): one row per line — the three fixed
+        // buckets (no file) + each "otros" line (concepto, monto, and its attached
+        // file in the Archivo column). The "otros" file travels inside the table cell
+        // now, not as a top-level attachment. We still persist each file to storage
+        // (DB keeps the path, not the bytes).
+        $desgloseRows = [];
+        if ($flujo === 'anticipo') {
+            foreach (['alimentos' => 'Alimentos', 'pasajes' => 'Pasajes', 'peajes' => 'Peajes'] as $k => $lbl) {
+                $m = (float) ($desglose[$k] ?? 0);
+                if ($m > 0) {
+                    $desgloseRows[] = ['concepto' => $lbl, 'total' => $m, 'file' => null, 'fileName' => null];
+                }
+            }
+            foreach ($desglose['otros'] ?? [] as $i => &$o) {
+                $m = (float) ($o['monto'] ?? 0);
+                if ($m <= 0) continue;
+
+                $uri    = $o['archivo'] ?? null;
+                $isData = is_string($uri) && str_starts_with($uri, 'data:');
+                $name   = $o['archivo_nombre'] ?? ('otros-' . ($i + 1));
+
+                $desgloseRows[] = [
+                    'concepto' => trim((string) ($o['descripcion'] ?? '')) ?: 'Otros',
+                    'total'    => $m,
+                    'file'     => $isData ? $uri : null,          // base64 for the Archivo cell
+                    'fileName' => $isData ? $name : null,
+                ];
+
+                if ($isData) {
                     $o['archivo'] = $this->saveDataUri($uri, 'anticipos/otros', $name);
                 }
             }
@@ -366,7 +382,8 @@ class ComprobacionController extends Controller
                 $total = (float) ($g['total'] ?? 0);
                 if (($g['tipo'] ?? 'sf') === 'cf') {
                     $totCf += $total;
-                    $iva   += round($total - $total / 1.16, 2);
+                    // Parsed CFDI IVA (iva_trasladado) when present; else 16%-derived.
+                    $iva   += (float) ($g['iva_trasladado'] ?? round($total - $total / 1.16, 2));
                 } else {
                     $totSf += $total;
                 }
@@ -423,7 +440,8 @@ class ComprobacionController extends Controller
                 $tipo  = ($g['tipo'] ?? 'sf') === 'cf' ? 'cf' : 'sf';
                 $total = (float) ($g['total'] ?? 0);
                 $gImporte = $tipo === 'cf' ? round($total / 1.16, 2) : $total;
-                $gIva     = $tipo === 'cf' ? round($total - $gImporte, 2) : 0.0;
+                // Parsed CFDI IVA (iva_trasladado) when present; else 16%-derived. Matches the UI.
+                $gIva     = $tipo === 'cf' ? (float) ($g['iva_trasladado'] ?? round($total - $gImporte, 2)) : 0.0;
 
                 $xmlPath = $this->saveDataUri($g['xmlB64'] ?? null, $dir, ($g['xmlName'] ?? 'factura') . '');
                 $pdfPath = $this->saveDataUri($g['pdfB64'] ?? null, $dir, ($g['pdfName'] ?? 'factura') . '');
@@ -476,7 +494,7 @@ class ComprobacionController extends Controller
                 'base64'    => 'data:application/pdf;base64,' . base64_encode($pdfBytes),
             ];
 
-            $built = SmartkerPayloadBuilder::build($comprobacion, 'anticipo', [], [], $principal, $otrosFiles, $autorizadorArg);
+            $built = SmartkerPayloadBuilder::build($comprobacion, 'anticipo', [], [], $principal, [], $autorizadorArg, $desgloseRows);
         }
 
         $sanitized  = SmartkerPayloadBuilder::sanitize($built['payload']);

@@ -23,7 +23,7 @@ class SmartkerPayloadBuilder
      * @param  array|null $principalFile   ['fileName'=>, 'extension'=>, 'base64'=>dataUri]
      * @return array{payload: array, file_count: int}
      */
-    public static function build(Comprobacion $c, string $flujo, iterable $gastos = [], array $filesByGastoId = [], ?array $principalFile = null, array $extraFiles = [], ?string $autorizador = null): array
+    public static function build(Comprobacion $c, string $flujo, iterable $gastos = [], array $filesByGastoId = [], ?array $principalFile = null, array $extraFiles = [], ?string $autorizador = null, array $desgloseRows = []): array
     {
         $map    = config("smartker.fields.{$flujo}", []);
         $values = self::values($c, $flujo, $autorizador);
@@ -36,7 +36,10 @@ class SmartkerPayloadBuilder
 
         foreach ($map as $name => $fieldId) {
             if ($name === 'tabla') {
-                [$tableAttr, $cnt] = self::tableAttribute($gastos, $filesByGastoId, $cardLabel);
+                // comprobación -> gastos table (field 28); anticipo -> desglose table (field 79).
+                [$tableAttr, $cnt] = $flujo === 'anticipo'
+                    ? self::desgloseTableAttribute($desgloseRows)
+                    : self::tableAttribute($gastos, $filesByGastoId, $cardLabel);
                 $attributes[] = $tableAttr;
                 $fileCount += $cnt;
                 continue;
@@ -109,17 +112,17 @@ class SmartkerPayloadBuilder
             'nombre_empleado' => $c->nombre_empleado,
             'desde'           => $c->fecha_salida?->toDateString() ?? '',
             'hasta'           => $c->fecha_regreso?->toDateString() ?? '',
-            'folio_anticipo'  => $c->folio_anticipo ?? 'prueba_f',
+            'folio_anticipo'  => $c->folio_anticipo ?? '',
             'tipo_gasto'      => $c->tipo_gasto,
             'observaciones'   => $observaciones,
             'departamento'    => $c->departamento,
             'centro_costos'   => $c->centro_costos,
-            'clabe'           => $c->clabe ?? 'prueba_c',
-            'sucursal'        => $c->sucursal_cedis ?? 'prueba_s',
-            'banco'           => $c->banco ?? 'prueba_b',
+            'clabe'           => $c->clabe ?? '',
+            'sucursal'        => $c->sucursal_cedis ?? '',
+            'banco'           => $c->banco ?? '',
             'monto'           => self::num($flujo === 'anticipo' ? $c->monto_anticipo : $c->monto_comprobacion),
             'moneda'          => $c->moneda ?: 'MXN',
-            'referencia'      => $c->referencia ?? 'prueba_r',
+            'referencia'      => $c->referencia ?? '',
             'tarjeta'         => trim((string) ($c->tarjeta_nombre ?? '')
                 . (($c->tarjeta_numero ?? '') ? ' · ' . $c->tarjeta_numero : '')),
             // Desglose del anticipo (Smartker 43-47).
@@ -158,10 +161,50 @@ class SmartkerPayloadBuilder
             $cells[] = self::cell($cols['justificacion'], $row, $g->justificacion ?? '', $types);
             $cells[] = self::cell($cols['cantidad'], $row, '1', $types);
             $cells[] = self::cell($cols['importe'], $row, self::num($g->total), $types);
+            // ISR retenido + IVA (parsed del CFDI); 0.00 en gastos sin factura.
+            if (isset($cols['isr'])) {
+                $cells[] = self::cell($cols['isr'], $row, self::num($g->isr_retenido ?? 0), $types);
+            }
+            if (isset($cols['iva'])) {
+                $cells[] = self::cell($cols['iva'], $row, self::num($g->iva ?? 0), $types);
+            }
             // Per-row Tarjeta (ID 40): the comprobación's card (one card per document).
             if (isset($cols['tarjeta'])) {
                 $cells[] = self::cell($cols['tarjeta'], $row, $cardLabel, $types);
             }
+        }
+
+        return [[
+            'fieldId'         => $tabla['fieldId'],
+            'value'           => '',
+            'tableAttributes' => $cells,
+        ], $fileCount];
+    }
+
+    /**
+     * Build the anticipo desglose-table attribute (field 79). One row per line:
+     * the fixed buckets (no file) + each "otros" line (concepto, total, archivo).
+     * $rows: [['concepto'=>, 'total'=>, 'file'=>dataUri|null, 'fileName'=>], ...].
+     * Returns [attr, fileCount].
+     */
+    private static function desgloseTableAttribute(array $rows): array
+    {
+        $tabla = config('smartker.tabla_anticipo');
+        $types = config('smartker.field_types');
+        $cols  = $tabla['columns'];
+
+        $cells = [];
+        $fileCount = 0;
+        $row = 0;
+
+        foreach ($rows as $r) {
+            $row++;
+            $file = $r['file'] ?? '';
+            if ($file) $fileCount++;
+
+            $cells[] = self::cell($cols['concepto'], $row, $r['concepto'] ?? '', $types);
+            $cells[] = self::cell($cols['total'], $row, self::num($r['total'] ?? 0), $types);
+            $cells[] = self::cell($cols['archivo'], $row, $file, $types);
         }
 
         return [[
