@@ -353,7 +353,8 @@ class ComprobacionController extends Controller
                     $desgloseRows[] = ['concepto' => $lbl, 'total' => $m, 'file' => null, 'fileName' => null];
                 }
             }
-            foreach ($desglose['otros'] ?? [] as $i => &$o) {
+            foreach (array_keys($desglose['otros'] ?? []) as $i) {
+                $o = $desglose['otros'][$i];
                 $m = (float) ($o['monto'] ?? 0);
                 if ($m <= 0) continue;
 
@@ -368,11 +369,15 @@ class ComprobacionController extends Controller
                     'fileName' => $isData ? $name : null,
                 ];
 
+                // Strip the base64 out of the stored desglose: keep only the saved path.
+                // Mutate by index (not a by-ref loop over a "?? []" temporary, which would
+                // silently fail to write back) so the comprobaciones.desglose JSON never
+                // carries the file bytes — otherwise the INSERT exceeds MySQL's
+                // max_allowed_packet and the connection drops ("server has gone away").
                 if ($isData) {
-                    $o['archivo'] = $this->saveDataUri($uri, 'anticipos/otros', $name);
+                    $desglose['otros'][$i]['archivo'] = $this->saveDataUri($uri, 'anticipos/otros', $name);
                 }
             }
-            unset($o);
         }
 
         // Server-side totals (comprobación only; never trust the client).

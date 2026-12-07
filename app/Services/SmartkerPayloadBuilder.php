@@ -117,12 +117,12 @@ class SmartkerPayloadBuilder
             'observaciones'   => $observaciones,
             'departamento'    => $c->departamento,
             'centro_costos'   => $c->centro_costos,
-            'clabe'           => $c->clabe ?? '',
+            'clabe'           => $c->clabe ?? 'prueba',
             'sucursal'        => $c->sucursal_cedis ?? '',
-            'banco'           => $c->banco ?? '',
+            'banco'           => $c->banco ?? 'prueba',
             'monto'           => self::num($flujo === 'anticipo' ? $c->monto_anticipo : $c->monto_comprobacion),
             'moneda'          => $c->moneda ?: 'MXN',
-            'referencia'      => $c->referencia ?? '',
+            'referencia'      => $c->referencia ?? 'prueba',
             'tarjeta'         => trim((string) ($c->tarjeta_nombre ?? '')
                 . (($c->tarjeta_numero ?? '') ? ' · ' . $c->tarjeta_numero : '')),
             // Desglose del anticipo (Smartker 43-47).
