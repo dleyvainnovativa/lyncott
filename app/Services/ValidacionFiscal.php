@@ -23,6 +23,16 @@ class ValidacionFiscal
         $msgs  = (array) config('validaciones.mensajes', []);
         $errs  = (array) config('validaciones.error_codes', []);
 
+        // ---- RecepcionFiscal: the response carries a `recepcion` block. ----
+        if (isset($data['recepcion']) && is_array($data['recepcion'])) {
+            return self::normalizeRecepcion($data);
+        }
+
+        // ---- ValidacionFiscal (boolean-field shape, no matrizValidaciones). ----
+        if ((isset($data['estructuraValida']) || isset($data['selloValido'])) && empty($data['matrizValidaciones'])) {
+            return self::normalizeValidacion($data);
+        }
+
         // ---- Scenario B: service / license error (data.errorCode present). ----
         $errorCode = trim((string) ($data['errorCode'] ?? ''));
         if ($errorCode !== '') {
@@ -118,6 +128,176 @@ class ValidacionFiscal
             'fallidas'     => $fallidas,
             'checks'       => $checks,
         ];
+    }
+
+    /**
+     * ValidacionFiscal response (boolean-field shape): no matrizValidaciones and
+     * no esValido flag — validity is derived from estructuraValida / selloValido /
+     * satEnLinea.rechazaria / listasNegrasEnLinea.bloquea. A missing field is not a
+     * failure (e.g. SAT "no_consultado" leaves vigencia pending, not rejected).
+     */
+    private static function normalizeValidacion(array $data): array
+    {
+        $sat      = (array) ($data['satEnLinea'] ?? []);
+        $negra    = (array) ($data['listasNegrasEnLinea'] ?? []);
+        $vigencia = strtolower((string) ($sat['vigencia'] ?? ''));
+
+        $satRechaza   = ($sat['rechazaria'] ?? false) === true
+            || in_array($vigencia, ['cancelado', 'no_vigente', 'no vigente'], true);
+        $negraBloquea = ($negra['bloquea'] ?? false) === true;
+
+        // Fail only on explicit negatives.
+        $fallidas = [];
+        if (($data['estructuraValida'] ?? null) === false) $fallidas[] = 'Estructura inválida';
+        if (($data['selloValido'] ?? null) === false)      $fallidas[] = 'Sello inválido';
+        if ($satRechaza)   $fallidas[] = 'Cancelado o no vigente en el SAT';
+        if ($negraBloquea) $fallidas[] = 'Emisor en listas 69 / 69-B';
+
+        $esValido = count($fallidas) === 0;
+
+        return [
+            'ok'           => true,
+            'esValido'     => $esValido,
+            'status'       => $esValido ? 'valido' : 'invalido',
+            'duplicado'    => false,
+            'mensaje'      => $esValido ? '' : implode(' · ', $fallidas),
+            'mensaje_full' => self::cleanMensaje((string) ($data['autenticidad'] ?? '')) ?: implode(' · ', $fallidas),
+            'receptor'     => $data['rfcReceptor'] ?? '',
+            'version'      => $data['version'] ?? '',
+            'fallidas'     => $fallidas,
+            'checks'       => self::validacionChecks($data, $sat, $negra),
+        ];
+    }
+
+    /** Detail-modal rows for the ValidacionFiscal boolean shape. */
+    private static function validacionChecks(array $data, array $sat, array $negra): array
+    {
+        $vigencia = strtolower((string) ($sat['vigencia'] ?? ''));
+
+        $rows = [
+            ['Estructura XML',      $data['estructuraValida'] ?? null],
+            ['Sello presente',      $data['selloPresente'] ?? null],
+            ['Sello / certificado', $data['selloValido'] ?? null],
+            ['Vigencia SAT', ($vigencia === '' || $vigencia === 'no_consultado')
+                ? null
+                : ($vigencia === 'vigente' && ($sat['rechazaria'] ?? false) !== true)],
+            ['Listas negras SAT', isset($negra['bloquea']) ? ! $negra['bloquea'] : null],
+        ];
+
+        $checks = [];
+        foreach ($rows as [$name, $val]) {
+            $checks[] = [
+                'validacion'  => $name,
+                'resultado'   => $val === true ? 1 : ($val === false ? 0 : -1),
+                'estado'      => $val === true ? 'ok' : ($val === false ? 'fail' : 'na'),
+                'codigo'      => '',
+                'explicacion' => '',
+                'mensaje'     => '',
+            ];
+        }
+
+        // Autenticidad breakdown (Sello OK · Timbre OK · XSD OK …) as an info row.
+        if (! empty($data['autenticidad'])) {
+            $checks[] = [
+                'validacion'  => 'Autenticidad',
+                'resultado'   => 1,
+                'estado'      => 'ok',
+                'codigo'      => '',
+                'explicacion' => self::cleanMensaje((string) $data['autenticidad']),
+                'mensaje'     => '',
+            ];
+        }
+
+        return $checks;
+    }
+
+    /**
+     * RecepcionFiscal response: the CFDI is validated AND filed into the bóveda.
+     * `data.recepcion.estatus` is recibida | duplicada | rechazada, with a `codigo`
+     * + `motivo` when it doesn't pass. Mapped to the same UI contract:
+     *   recibida / duplicada -> 'valido' (duplicada flags duplicado=true)
+     *   rechazada            -> 'invalido' (message from codigo/motivo)
+     */
+    private static function normalizeRecepcion(array $data): array
+    {
+        $rec     = $data['recepcion'] ?? [];
+        $estatus = strtolower(trim((string) ($rec['estatus'] ?? '')));
+        $codigo  = trim((string) ($rec['codigo'] ?? ''));
+        $motivo  = self::cleanMensaje((string) ($rec['motivo'] ?? ''));
+        $recMap  = (array) config('validaciones.recepcion_codigos', []);
+
+        $duplicado = $estatus === 'duplicada';
+        $esValido  = in_array($estatus, ['recibida', 'duplicada'], true);
+        $status    = $esValido ? 'valido' : 'invalido';
+
+        // Short display message for the cell.
+        if ($duplicado) {
+            $display = 'Factura repetida';
+        } elseif (! $esValido) {
+            $display = ($recMap[$codigo] ?? null) ?: ($motivo ?: 'Factura rechazada');
+        } else {
+            $display = '';   // recibida y limpia
+        }
+
+        $full = trim($motivo . ($codigo !== '' ? " ({$codigo})" : ''));
+
+        return [
+            'ok'           => true,
+            'esValido'     => $esValido,
+            'status'       => $status,
+            'duplicado'    => $duplicado,
+            'estatus'      => $estatus,
+            'codigo'       => $codigo,
+            'mensaje'      => $display,
+            'mensaje_full' => $full !== '' ? $full : $display,
+            'receptor'     => $data['rfcReceptor'] ?? ($data['receptor'] ?? ''),
+            'version'      => $data['version'] ?? '',
+            'fallidas'     => [],
+            'checks'       => self::recepcionChecks($data, $rec),
+        ];
+    }
+
+    /** Build the detail-modal rows from RecepcionFiscal's validation booleans. */
+    private static function recepcionChecks(array $data, array $rec): array
+    {
+        $vigencia = strtolower((string) ($data['satEnLinea']['vigencia'] ?? ''));
+        $auten    = strtolower((string) ($data['autenticidad'] ?? ''));
+
+        $rows = [
+            ['Estructura XML',        $data['estructuraValida'] ?? null],
+            ['Sello / certificado',   $data['selloValido'] ?? null],
+            ['Autenticidad (SAT)',    $auten !== '' ? str_contains($auten, 'ok') : null],
+            ['Vigencia SAT',          $vigencia !== '' ? ($vigencia === 'vigente') : null],
+            ['Listas negras SAT',     isset($data['listasNegrasEnLinea']['bloquea']) ? ! $data['listasNegrasEnLinea']['bloquea'] : null],
+            ['Recibida en bóveda',    $rec['recibida'] ?? null],
+            ['PDF recibido',          $rec['pdfRecibido'] ?? null],
+        ];
+
+        $checks = [];
+        foreach ($rows as [$name, $val]) {
+            $checks[] = [
+                'validacion'  => $name,
+                'resultado'   => $val === true ? 1 : ($val === false ? 0 : -1),
+                'estado'      => $val === true ? 'ok' : ($val === false ? 'fail' : 'na'),
+                'codigo'      => '',
+                'explicacion' => '',
+                'mensaje'     => '',
+            ];
+        }
+
+        // Conciliación is informational (conciliado / pendiente / discrepancia).
+        if (! empty($rec['conciliacion'])) {
+            $checks[] = [
+                'validacion'  => 'Conciliación',
+                'resultado'   => -1,
+                'estado'      => 'na',
+                'codigo'      => (string) $rec['conciliacion'],
+                'explicacion' => '',
+                'mensaje'     => '',
+            ];
+        }
+
+        return $checks;
     }
 
     /** Strip Venvers' <br> markup to a single-line plain string. */

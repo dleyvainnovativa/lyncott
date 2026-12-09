@@ -110,37 +110,87 @@ class ComprobacionController extends Controller
             ], 503);
         }
 
+        // Send the raw CFDI as the request body (Content-Type: application/xml),
+        // like the working portal call: consultarSat goes on the query string and
+        // the receiving company (for group keys) in X-Empresa-Rfc. (This endpoint
+        // rejects a multipart body with "El cuerpo debe contener el XML del CFDI".)
+        $headers = [
+            'X-Api-Key' => $key,
+            'Accept'    => 'application/json',
+        ];
+        if ($rfc = (string) config('venvers.empresa_rfc')) {
+            $headers['X-Empresa-Rfc'] = $rfc;   // multi-company group keys
+        }
+
+        $url = (string) config('venvers.url');
+        $url .= (str_contains($url, '?') ? '&' : '?')
+            . 'consultarSat=' . (config('venvers.consultar_sat', true) ? 'true' : 'false');
+
         try {
-            $resp = \Illuminate\Support\Facades\Http::withHeaders(['x-api-key' => $key])
+            $resp = \Illuminate\Support\Facades\Http::withHeaders($headers)
                 ->timeout((int) config('venvers.timeout', 40))
-                ->attach('Archivo', $xml, 'comprobante.xml')
-                ->post((string) config('venvers.url'));
+                ->withBody($xml, 'application/xml')
+                ->post($url);
         } catch (\Throwable $e) {
             Log::warning('Venvers request failed', ['error' => $e->getMessage()]);
-            return response()->json(['ok' => false, 'message' => 'No se pudo contactar el servicio de validación.'], 502);
+            return response()->json(['ok' => false, 'message' => 'No se pudo contactar el servicio de recepción fiscal.'], 502);
         }
 
-        $json = (array) $resp->json();
+        // Some responses capitalize the top-level keys (Success/Message/Data).
+        $json   = array_change_key_case((array) $resp->json(), CASE_LOWER);
+        $status = $resp->status();
 
-        if ($resp->ok()) {
-            Log::info('Venvers request succeeded', ['response' => $json, 'status' => $resp->status()]);
+        // 200 covers recibida / duplicada / rechazada — all carry a usable body.
+        if ($status === 200 && ! empty($json['data'])) {
+            Log::info('Venvers RecepcionFiscal ok', ['estatus' => $json['data']['recepcion']['estatus'] ?? null, 'json' => $json]);
             return response()->json(\App\Services\ValidacionFiscal::normalize($json));
         }
 
-        Log::warning('Venvers request failed', ['error' => $json, 'status' => $resp->status()]);
+        Log::warning('Venvers RecepcionFiscal failed', ['status' => $status, 'body' => $json]);
 
-        // A 400 with a structured body (data.errorCode + mensaje) is a service /
-        // license error, NOT a transport failure: surface it as a "no_validado"
-        // result so the message reaches the UI instead of a generic error chip.
-        if ($resp->status() === 400 && ! empty($json['data'])) {
+        // Backward-compat: legacy ValidacionFiscal 400-with-body (errorCode/matriz).
+        if ($status === 400 && ! empty($json['data'])) {
             return response()->json(\App\Services\ValidacionFiscal::normalize($json));
         }
 
-        // Genuine failure (5xx, non-JSON, etc.) -> retryable "Error" chip.
-        return response()->json([
-            'ok'      => false,
-            'message' => 'El servicio de validación respondió con un error (' . $resp->status() . ').',
-        ], 502);
+        // Codes that won't fix on retry -> "No validado" with a specific message.
+        $noValidado = [
+            400 => 'Solicitud mal formada (revisa el XML/PDF).',
+            401 => 'API key inválida o sin acceso a esta empresa.',
+            413 => 'El archivo supera 10 MB.',
+        ];
+        if (isset($noValidado[$status])) {
+            return response()->json([
+                'ok'        => true,
+                'esValido'  => false,
+                'status'    => 'no_validado',
+                'duplicado' => false,
+                'mensaje'      => $noValidado[$status],
+                'mensaje_full' => $noValidado[$status],
+                'checks'    => [],
+                'fallidas'  => [],
+            ]);
+        }
+
+        // 429 / 503 / other -> retryable "Error" chip.
+        $retry = match ($status) {
+            503     => 'El SAT no respondió a tiempo. Reintenta en un momento.',
+            429     => 'Demasiadas solicitudes. Reintenta en un momento.',
+            default => 'El servicio de recepción respondió con un error (' . $status . ').',
+        };
+        return response()->json(['ok' => false, 'message' => $retry], 502);
+    }
+
+    /** Decode a (possibly data-URI) base64 string to raw bytes. */
+    private function decodeDataUri(string $b64): string
+    {
+        if ($b64 === '') {
+            return '';
+        }
+        if (str_contains($b64, ',')) {
+            $b64 = substr($b64, strpos($b64, ',') + 1);
+        }
+        return (string) base64_decode($b64, true);
     }
 
     /** Decode a (possibly data-URI) base64 string to raw XML text. */

@@ -133,7 +133,7 @@ export function initGastos(Lx) {
 
     r.val = { status: 'loading' }; render();
     try {
-      const res = await Lx.http.post(window.LX_ROUTES.cfdiValidar, { xmlB64: r.xmlB64, uuid: r.uuid || '' });
+      const res = await Lx.http.post(window.LX_ROUTES.cfdiValidar, { xmlB64: r.xmlB64, pdfB64: r.pdfB64 || '', uuid: r.uuid || '' });
       const st = ['valido', 'invalido', 'no_validado'].includes(res.status) ? res.status : 'invalido';
       r.val = { status: st, data: res };
       // Don't cache a service/license error — it's transient (fix it and retry).

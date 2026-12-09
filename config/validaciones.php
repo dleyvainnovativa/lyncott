@@ -64,6 +64,32 @@ return [
     | Un código no listado cae al mensaje crudo (data.mensaje) de Venvers.
     |----------------------------------------------------------------------
     */
+    /*
+    |----------------------------------------------------------------------
+    | RecepcionFiscal — recepcion.codigo -> mensaje corto (¿por qué no entró?).
+    | Se muestra cuando estatus = rechazada. El motivo del servicio tiene
+    | prioridad; este mapa es el respaldo por código.
+    |----------------------------------------------------------------------
+    */
+    'recepcion_codigos' => [
+        'xml_invalido'          => 'XML inválido o ilegible',
+        'sello_invalido'        => 'Sello o certificado inválido',
+        'sat_no_vigente'        => 'Factura cancelada en el SAT',
+        'sat_no_encontrada'     => 'El SAT aún no la tiene (reintenta)',
+        'lista_negra'           => 'Emisor en listas 69 / 69-B',
+        'receptor_distinto'     => 'El RFC receptor no corresponde',
+        'emisor_no_registrado'  => 'Emisor no dado de alta como proveedor',
+        'metodo_pago'           => 'Método de pago no aceptado',
+        'anio_fiscal'           => 'Año fiscal no aceptado',
+        'uuid_repetido'         => 'Factura repetida',
+        'orden_no_encontrada'   => 'Orden de compra no encontrada',
+        'recepcion_no_encontrada' => 'Recepción no encontrada',
+        'orden_requerida'       => 'Se requiere orden de compra',
+        'recepcion_requerida'   => 'Se requiere recepción',
+        'pdf_requerido'         => 'Se requiere el PDF de la factura',
+        'monto_excede'          => 'El monto excede la orden o recepción',
+    ],
+
     'error_codes' => [
         '401-2'  => [
             'valor'   => '401-2 La licencia no existe, favor de verificar los datos. Valida ws licenciamiento',

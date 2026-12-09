@@ -112,17 +112,17 @@ class SmartkerPayloadBuilder
             'nombre_empleado' => $c->nombre_empleado,
             'desde'           => $c->fecha_salida?->toDateString() ?? '',
             'hasta'           => $c->fecha_regreso?->toDateString() ?? '',
-            'folio_anticipo'  => $c->folio_anticipo ?? '',
+            'folio_anticipo'  => $c->folio_anticipo,
             'tipo_gasto'      => $c->tipo_gasto,
             'observaciones'   => $observaciones,
             'departamento'    => $c->departamento,
             'centro_costos'   => $c->centro_costos,
-            'clabe'           => $c->clabe ?? 'prueba',
-            'sucursal'        => $c->sucursal_cedis ?? '',
-            'banco'           => $c->banco ?? 'prueba',
+            'clabe'           => $c->clabe,
+            'sucursal'        => $c->sucursal_cedis,
+            'banco'           => $c->banco,
             'monto'           => self::num($flujo === 'anticipo' ? $c->monto_anticipo : $c->monto_comprobacion),
             'moneda'          => $c->moneda ?: 'MXN',
-            'referencia'      => $c->referencia ?? 'prueba',
+            'referencia'      => $c->referencia,
             'tarjeta'         => trim((string) ($c->tarjeta_nombre ?? '')
                 . (($c->tarjeta_numero ?? '') ? ' · ' . $c->tarjeta_numero : '')),
             // Desglose del anticipo (Smartker 43-47).
@@ -221,14 +221,58 @@ class SmartkerPayloadBuilder
 
     private static function cell(array $col, int $row, mixed $value, array $types): array
     {
+        $str = (string) ($value ?? '');
+        // File cells carry a base64 data-URI; make sure the prefix matches the real
+        // type (pdf / jpg / jpeg / png) so Smartker stores it correctly.
+        if (($col['type'] ?? '') === 'file' && $str !== '') {
+            $str = self::normalizeDataUri($str);
+        }
+
         return [
             'fieldColumnId'   => $col['id'],
             'fieldId'         => $col['id'],
             'row'             => $row,
             'fieldTypeId'     => $types[$col['type']] ?? 1,
-            'value'           => (string) ($value ?? ''),
+            'value'           => $str,
             'tableAttributes' => null,
         ];
+    }
+
+    /**
+     * Validate/normalize a file's base64 data-URI prefix. Browsers sometimes emit
+     * a missing or wrong MIME (e.g. application/octet-stream) for PDFs and images,
+     * so we sniff the decoded magic bytes and rebuild the prefix. XML and anything
+     * unrecognized keep their existing prefix (image/jpg is normalized to jpeg).
+     */
+    private static function normalizeDataUri(string $value): string
+    {
+        if (! str_starts_with($value, 'data:')) {
+            return $value;   // bare base64 or path — leave as-is
+        }
+        $comma = strpos($value, ',');
+        if ($comma === false) {
+            return $value;
+        }
+        $payload = substr($value, $comma + 1);
+
+        // Sniff the first bytes (32 base64 chars -> aligned 4-byte groups).
+        $head = (string) base64_decode(substr($payload, 0, 32), false);
+        $mime = match (true) {
+            str_starts_with($head, '%PDF')                  => 'application/pdf',
+            str_starts_with($head, "\xFF\xD8\xFF")          => 'image/jpeg',
+            str_starts_with($head, "\x89PNG\r\n\x1a\n")     => 'image/png',
+            default                                         => null,
+        };
+
+        if ($mime === null) {
+            // Unrecognized (e.g. XML): keep prefix, but normalize image/jpg -> jpeg.
+            $meta = substr($value, 5, $comma - 5);
+            return stripos($meta, 'image/jpg') !== false
+                ? 'data:image/jpeg;base64,' . $payload
+                : $value;
+        }
+
+        return "data:{$mime};base64,{$payload}";
     }
 
     private static function principal(array $f): array

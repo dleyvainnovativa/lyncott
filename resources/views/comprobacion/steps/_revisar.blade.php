@@ -12,27 +12,72 @@
     <div class="lx-review__card">
         <div class="lx-review__title"><i class="fa-solid fa-user"></i> Datos del Solicitante</div>
         <div class="lx-review__grid">
-            <div><div class="lx-review__k">Nombre</div><div class="lx-review__v" data-rv="nombre">—</div></div>
-            <div><div class="lx-review__k">Correo electrónico</div><div class="lx-review__v" data-rv="correo">—</div></div>
-            <div><div class="lx-review__k">Número de empleado</div><div class="lx-review__v lx-mono" data-rv="numero">—</div></div>
-            <div data-rv-wrap="departamento"><div class="lx-review__k">Departamento</div><div class="lx-review__v" data-rv="departamento">—</div></div>
-            <div data-rv-wrap="puesto"><div class="lx-review__k">Puesto</div><div class="lx-review__v" data-rv="puesto">—</div></div>
-            <div><div class="lx-review__k">Centro de costos</div><div class="lx-review__v" data-rv="centro">—</div></div>
+            <div>
+                <div class="lx-review__k">Nombre</div>
+                <div class="lx-review__v" data-rv="nombre">—</div>
+            </div>
+            <div>
+                <div class="lx-review__k">Correo electrónico</div>
+                <div class="lx-review__v" data-rv="correo">—</div>
+            </div>
+            <div>
+                <div class="lx-review__k">Número de empleado</div>
+                <div class="lx-review__v lx-mono" data-rv="numero">—</div>
+            </div>
+            <div data-rv-wrap="departamento">
+                <div class="lx-review__k">Departamento</div>
+                <div class="lx-review__v" data-rv="departamento">—</div>
+            </div>
+            <div data-rv-wrap="puesto">
+                <div class="lx-review__k">Puesto</div>
+                <div class="lx-review__v" data-rv="puesto">—</div>
+            </div>
+            <div>
+                <div class="lx-review__k">Centro de costos</div>
+                <div class="lx-review__v" data-rv="centro">—</div>
+            </div>
         </div>
     </div>
 
     <div class="lx-review__card">
         <div class="lx-review__title"><i class="fa-solid fa-calendar-days"></i> Datos del Viaje</div>
         <div class="lx-review__grid">
-            <div><div class="lx-review__k">Fecha del gasto 1</div><div class="lx-review__v lx-mono" data-rv="fecha1">—</div></div>
-            <div><div class="lx-review__k">Fecha del gasto 2</div><div class="lx-review__v lx-mono" data-rv="fecha2">—</div></div>
-            <div><div class="lx-review__k">Duración</div><div class="lx-review__v" data-rv="duracion">—</div></div>
-            <div><div class="lx-review__k">Tipo de gasto</div><div class="lx-review__v" data-rv="tipo">—</div></div>
-            <div data-rv-wrap="banco"><div class="lx-review__k">Banco</div><div class="lx-review__v" data-rv="banco">—</div></div>
-            <div><div class="lx-review__k">CLABE</div><div class="lx-review__v lx-mono" data-rv="clabe">—</div></div>
-            <div><div class="lx-review__k">Centro de costos</div><div class="lx-review__v" data-rv="vcentro">—</div></div>
-            <div><div class="lx-review__k">Sucursal</div><div class="lx-review__v" data-rv="sucursal">—</div></div>
-            <div data-rv-wrap="folio"><div class="lx-review__k">Folio de anticipo</div><div class="lx-review__v" data-rv="folio">—</div></div>
+            <div>
+                <div class="lx-review__k">Fecha Inicio</div>
+                <div class="lx-review__v lx-mono" data-rv="fecha1">—</div>
+            </div>
+            <div>
+                <div class="lx-review__k">Fecha Final</div>
+                <div class="lx-review__v lx-mono" data-rv="fecha2">—</div>
+            </div>
+            <div>
+                <div class="lx-review__k">Duración</div>
+                <div class="lx-review__v" data-rv="duracion">—</div>
+            </div>
+            <div>
+                <div class="lx-review__k">Tipo de gasto</div>
+                <div class="lx-review__v" data-rv="tipo">—</div>
+            </div>
+            <div data-rv-wrap="banco">
+                <div class="lx-review__k">Banco</div>
+                <div class="lx-review__v" data-rv="banco">—</div>
+            </div>
+            <div>
+                <div class="lx-review__k">CLABE</div>
+                <div class="lx-review__v lx-mono" data-rv="clabe">—</div>
+            </div>
+            <div>
+                <div class="lx-review__k">Centro de costos</div>
+                <div class="lx-review__v" data-rv="vcentro">—</div>
+            </div>
+            <div>
+                <div class="lx-review__k">Sucursal</div>
+                <div class="lx-review__v" data-rv="sucursal">—</div>
+            </div>
+            <div data-rv-wrap="folio">
+                <div class="lx-review__k">Folio de anticipo</div>
+                <div class="lx-review__v" data-rv="folio">—</div>
+            </div>
         </div>
     </div>
 
@@ -82,10 +127,22 @@
         <h3 style="margin:8px 0 2px">Comprobación registrada</h3>
         <p style="color:var(--lx-muted);margin:0" data-ex="message"></p>
         <div class="lx-review__grid" style="margin-top:18px;text-align:left">
-            <div><div class="lx-review__k">Folio</div><div class="lx-review__v lx-mono" data-ex="folio">—</div></div>
-            <div><div class="lx-review__k" data-ex-label="total">Total comprobación</div><div class="lx-review__v lx-mono" data-ex="total">—</div></div>
-            <div><div class="lx-review__k">Payload Smartker</div><div class="lx-review__v" data-ex="payload">—</div></div>
-            <div><div class="lx-review__k">Archivos adjuntos</div><div class="lx-review__v" data-ex="files">—</div></div>
+            <div>
+                <div class="lx-review__k">Folio</div>
+                <div class="lx-review__v lx-mono" data-ex="folio">—</div>
+            </div>
+            <div>
+                <div class="lx-review__k" data-ex-label="total">Total comprobación</div>
+                <div class="lx-review__v lx-mono" data-ex="total">—</div>
+            </div>
+            <div>
+                <div class="lx-review__k">Payload Smartker</div>
+                <div class="lx-review__v" data-ex="payload">—</div>
+            </div>
+            <div>
+                <div class="lx-review__k">Archivos adjuntos</div>
+                <div class="lx-review__v" data-ex="files">—</div>
+            </div>
         </div>
     </div>
 </div>
