@@ -50,6 +50,14 @@ Route::prefix('api')->name('api.')->group(function () {
     Route::post('/cfdi/validar', [ComprobacionController::class, 'validarCfdi'])
         ->name('cfdi.validar');
 
+    // Extract the CFDI UUID from a PDF's text (content-based XML/PDF pairing).
+    Route::post('/cfdi/pdf-uuid', [ComprobacionController::class, 'pdfUuid'])
+        ->name('cfdi.pdf_uuid');
+
+    // Classify SAT ClaveProdServ codes (products summary + Smartker field 89).
+    Route::post('/cfdi/clasificar', [ComprobacionController::class, 'clasificar'])
+        ->name('cfdi.clasificar');
+
     // Render the Lyncott PDF for the review preview.
     Route::post('/comprobacion/pdf', [ComprobacionController::class, 'previewPdf'])
         ->name('comprobacion.pdf');

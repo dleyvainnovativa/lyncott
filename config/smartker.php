@@ -86,6 +86,10 @@ return [
             'tarjeta'         => 32,
             'banco'           => 33,
             'autorizador'           => 42,
+            // Productos (clasificación ClaveProdServ del SAT) — campo TEXTO que
+            // recibe el JSON plano de productos de la comprobación. Fijo en 89;
+            // se puede sobreescribir con SMARTKER_COMP_PRODUCTOS_FIELD.
+            'productos'             => env('SMARTKER_COMP_PRODUCTOS_FIELD') ? (int) env('SMARTKER_COMP_PRODUCTOS_FIELD') : 89,
             // Correo del empleado (usuario de carga). Set the real Smartker fieldId in .env
             // (SMARTKER_COMP_CORREO_FIELD); until then it is not emitted.
             'correo_empleado'       => env('SMARTKER_COMP_CORREO_FIELD') ? (int) env('SMARTKER_COMP_CORREO_FIELD') : null,

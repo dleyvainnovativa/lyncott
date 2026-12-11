@@ -17,6 +17,7 @@ class Gasto extends Model
         'iva'          => 'decimal:2',
         'isr_retenido' => 'decimal:2',
         'total'        => 'decimal:2',
+        'productos'    => 'array',
     ];
 
     public function comprobacion(): BelongsTo

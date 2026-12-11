@@ -141,13 +141,101 @@
         font-size: .78rem;
         color: var(--lx-muted);
     }
+
+    /* "PDF no verificado" badge (filename fallback — folio not cross-checked). */
+    .lx-pill--unver {
+        background: rgba(214, 158, 46, .16);
+        color: #936711;
+    }
+
+    /* Validation modal tabs (Venvers / Productos). */
+    .lx-mtabs {
+        display: flex;
+        gap: 4px;
+        border-bottom: 1px solid var(--lx-line);
+        margin-bottom: 14px;
+    }
+
+    .lx-mtab {
+        border: 0;
+        background: transparent;
+        color: var(--lx-muted);
+        font-weight: 600;
+        font-size: .86rem;
+        padding: 8px 14px;
+        border-bottom: 2px solid transparent;
+        cursor: pointer;
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+    }
+
+    .lx-mtab.is-on {
+        color: var(--lx-red);
+        border-bottom-color: var(--lx-red);
+    }
+
+    .lx-mtab .lx-mtab-badge {
+        background: var(--lx-surface-2, rgba(0, 0, 0, .06));
+        color: var(--lx-muted);
+        border-radius: 20px;
+        font-size: .72rem;
+        padding: 1px 7px;
+        font-weight: 700;
+    }
+
+    /* Products summary table (second tab). */
+    .lx-prod {
+        width: 100%;
+        border-collapse: collapse;
+        font-size: .82rem;
+    }
+
+    .lx-prod th {
+        text-align: left;
+        font-size: .74rem;
+        text-transform: uppercase;
+        letter-spacing: .3px;
+        color: var(--lx-muted);
+        border-bottom: 1px solid var(--lx-line);
+        padding: 6px 8px;
+    }
+
+    .lx-prod td {
+        padding: 7px 8px;
+        border-bottom: 1px solid var(--lx-line);
+        vertical-align: top;
+    }
+
+    .lx-prod .lx-prod-code {
+        font-family: 'JetBrains Mono', monospace;
+        font-weight: 600;
+        white-space: nowrap;
+    }
+
+    .lx-prod .lx-prod-dgcc {
+        font-family: 'JetBrains Mono', monospace;
+        color: var(--lx-muted);
+        font-size: .76rem;
+        white-space: nowrap;
+    }
+
+    .lx-prod .lx-prod-desc {
+        color: var(--lx-muted);
+    }
+
+    .lx-prod-empty {
+        color: var(--lx-faint);
+        font-style: italic;
+        padding: 14px 4px;
+    }
 </style>
 <div class="lx-panel-head">
     <span class="lx-ico"><i class="fa-solid fa-file-invoice-dollar"></i></span>
     <div>
         <h2>Gestión de gastos</h2>
         <p>Arrastra los XML (y PDF) de tus facturas o captura gastos sin comprobante.
-            El sistema lee el CFDI, empareja el PDF por nombre y clasifica cada línea.</p>
+            El sistema lee el CFDI, empareja el PDF con su XML por folio fiscal (UUID) y clasifica cada línea.</p>
     </div>
 </div>
 
@@ -177,7 +265,7 @@
             <span class="lx-drop__big"><i class="fa-solid fa-cloud-arrow-down"></i></span>
             <span>
                 <span class="lx-drop__t">Arrastra tus archivos XML y PDF aquí</span>
-                <span class="lx-drop__d">o <b>haz clic para seleccionar</b> · CFDI 4.0 · el PDF se empareja con el XML del mismo nombre</span>
+                <span class="lx-drop__d">o <b>haz clic para seleccionar</b> · CFDI 4.0 · el PDF se empareja con el XML por folio fiscal (UUID)</span>
             </span>
             <input type="file" id="lxXmlInput" accept=".xml,text/xml,.pdf,application/pdf" multiple hidden>
         </label>
@@ -318,8 +406,26 @@
                 <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Cerrar"></button>
             </div>
             <div class="modal-body">
-                <div id="valHead" class="mb-3"></div>
-                <div id="valBody"></div>
+                <div class="lx-mtabs" role="tablist">
+                    <button type="button" class="lx-mtab is-on" data-mtab="validacion" role="tab">
+                        <i class="fa-solid fa-shield-halved"></i> Validación fiscal
+                    </button>
+                    <button type="button" class="lx-mtab" data-mtab="productos" role="tab">
+                        <i class="fa-solid fa-boxes-stacked"></i> Productos
+                        <span class="lx-mtab-badge" id="valProdCount" hidden>0</span>
+                    </button>
+                </div>
+
+                {{-- Tab 1 · Venvers fiscal validation --}}
+                <div data-mpane="validacion">
+                    <div id="valHead" class="mb-3"></div>
+                    <div id="valBody"></div>
+                </div>
+
+                {{-- Tab 2 · Products summary (ClaveProdServ classification) --}}
+                <div data-mpane="productos" hidden>
+                    <div id="valProductos"></div>
+                </div>
             </div>
             <div class="modal-footer lx-modal-foot">
                 <button type="button" class="btn btn-lx" data-bs-dismiss="modal">Cerrar</button>

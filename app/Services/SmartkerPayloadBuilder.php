@@ -23,7 +23,7 @@ class SmartkerPayloadBuilder
      * @param  array|null $principalFile   ['fileName'=>, 'extension'=>, 'base64'=>dataUri]
      * @return array{payload: array, file_count: int}
      */
-    public static function build(Comprobacion $c, string $flujo, iterable $gastos = [], array $filesByGastoId = [], ?array $principalFile = null, array $extraFiles = [], ?string $autorizador = null, array $desgloseRows = []): array
+    public static function build(Comprobacion $c, string $flujo, iterable $gastos = [], array $filesByGastoId = [], ?array $principalFile = null, array $extraFiles = [], ?string $autorizador = null, array $desgloseRows = [], ?string $productosJson = null): array
     {
         $map    = config("smartker.fields.{$flujo}", []);
         $values = self::values($c, $flujo, $autorizador);
@@ -35,6 +35,11 @@ class SmartkerPayloadBuilder
             . (($c->tarjeta_numero ?? '') ? ' · ' . $c->tarjeta_numero : ''));
 
         foreach ($map as $name => $fieldId) {
+            if ($name === 'productos') {
+                // Flat JSON de productos (clasificación SAT) -> campo TEXTO 89.
+                $attributes[] = self::attr((int) $fieldId, $productosJson ?? '[]');
+                continue;
+            }
             if ($name === 'tabla') {
                 // comprobación -> gastos table (field 28); anticipo -> desglose table (field 79).
                 [$tableAttr, $cnt] = $flujo === 'anticipo'

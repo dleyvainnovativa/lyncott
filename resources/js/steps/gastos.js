@@ -63,6 +63,29 @@ export function initGastos(Lx) {
   /* ---- fiscal validation (Venvers, via the server-side proxy) ---- */
   const valCache = new Map(); // uuid -> normalized result (avoid re-registering a comprobante)
 
+  /* ---- product classification (ClaveProdServ -> SAT catalog, via proxy) ---- */
+  const clasifCache = new Map(); // code(8) -> { division, grupo, clase, clave, descripcion }
+
+  // Classify every product code across `rows` in one batched call (uncached only),
+  // then merge the official description + structure back onto each product.
+  async function clasificarRows(rows) {
+    const need = [...new Set(rows.flatMap((r) => (r.productos || []).map((p) => p.code)).filter(Boolean))]
+      .filter((c) => !clasifCache.has(c));
+    if (need.length) {
+      try {
+        const res = await Lx.http.post(window.LX_ROUTES.cfdiClasificar, { claves: need });
+        Object.entries(res.map || {}).forEach(([k, v]) => clasifCache.set(k, v));
+      } catch { /* non-blocking: products keep their locally-derived structure */ }
+    }
+    rows.forEach((r) => (r.productos || []).forEach((p) => {
+      const c = clasifCache.get(p.code);
+      if (c) {
+        p.descripcion = c.descripcion || p.descripcion;
+        p.division = c.division; p.grupo = c.grupo; p.clase = c.clase; p.clave = c.clave;
+      }
+    }));
+  }
+
   function valCell(r) {
     const hasXml = r.tipo === 'cf' && !!r.xmlB64;
     if (!hasXml) return '<td data-label="Validación" class="lx-tnum"><span class="lx-val lx-val-na">N/A</span></td>';
@@ -148,21 +171,19 @@ export function initGastos(Lx) {
 
   async function validarTodas() {
     const cf = data.filter((r) => r.tipo === 'cf' && r.xmlB64);
+    if (!cf.length) { Lx.toast.ok('No hay facturas por validar.'); return; }
 
-    // Rows missing their PDF can't be validated — flag them and warn once.
+    // Rows missing their PDF can't be fiscally validated — flag + warn once.
+    // (Products still get classified: that comes from the XML, not the PDF.)
     const sinPdf = cf.filter((r) => !r.pdfB64);
     if (sinPdf.length) {
-      sinPdf.forEach((r) => { r.val = { status: 'falta_pdf' }; });
+      sinPdf.forEach((r) => { if (!r.val || r.val.status !== 'loading') r.val = { status: 'falta_pdf' }; });
       render();
-      Lx.toast.error(`${sinPdf.length} factura(s) sin PDF: adjunta el PDF para poder validarlas.`);
+      Lx.toast.error(`${sinPdf.length} factura(s) sin PDF: adjunta el PDF para validarlas fiscalmente.`);
     }
 
     const pend = cf.filter((r) => r.pdfB64 &&
       (!r.val || ['idle', 'error', 'no_validado', 'falta_pdf'].includes(r.val.status)));
-    if (!pend.length) {
-      if (!sinPdf.length) Lx.toast.ok('No hay comprobantes pendientes por validar.');
-      return;
-    }
 
     const btn = panel.querySelector('#btnValidarTodas');
     let firstErr = null;
@@ -174,39 +195,89 @@ export function initGastos(Lx) {
         if (err && !firstErr) firstErr = err;
       }
     };
-    await Lx.loading.button(btn, () => Promise.all([worker(), worker(), worker()]));
+
+    // Fiscal validation (Venvers) + product classification run together.
+    await Lx.loading.button(btn, () => Promise.all([
+      clasificarRows(cf),
+      worker(), worker(), worker(),
+    ]));
+
+    render();
     if (firstErr) Lx.toast.error(firstErr.message || 'Algunos comprobantes no se pudieron validar.');
+    else if (!pend.length && !sinPdf.length) Lx.toast.ok('Facturas validadas y productos clasificados.');
   }
 
   const VAL_IC = { ok: 'fa-circle-check ic-ok', fail: 'fa-circle-xmark ic-fail', na: 'fa-minus ic-na' };
+
+  // Switch the detail modal to a tab ('validacion' | 'productos').
+  function setModalTab(name) {
+    panel.querySelectorAll('.lx-mtab').forEach((t) => t.classList.toggle('is-on', t.dataset.mtab === name));
+    panel.querySelectorAll('[data-mpane]').forEach((p) => { p.hidden = p.dataset.mpane !== name; });
+  }
+
+  // Tab 2 · products summary (classification from the CFDI conceptos).
+  function renderProductos(r) {
+    const host  = panel.querySelector('#valProductos');
+    const badge = panel.querySelector('#valProdCount');
+    const prods = (r && r.productos) || [];
+    if (badge) { badge.hidden = prods.length === 0; badge.textContent = String(prods.length); }
+    if (!host) return;
+    if (!prods.length) {
+      host.innerHTML = '<div class="lx-prod-empty">Esta factura no tiene conceptos con ClaveProdServ para clasificar.</div>';
+      return;
+    }
+    host.innerHTML = `<table class="lx-prod"><thead><tr>
+        <th>Código</th><th>Concepto</th><th>Div·Gru·Cla·Cve</th><th>Descripción SAT</th>
+      </tr></thead><tbody>` +
+      prods.map((p) => `<tr>
+        <td class="lx-prod-code">${esc(p.code)}</td>
+        <td>${esc(p.concepto || '—')}</td>
+        <td class="lx-prod-dgcc">${esc(p.division)}·${esc(p.grupo)}·${esc(p.clase)}·${esc(p.clave)}</td>
+        <td class="lx-prod-desc">${esc(p.descripcion || '—')}</td>
+      </tr>`).join('') + '</tbody></table>';
+  }
+
   function showValidacion(id) {
     const r = data.find((x) => String(x.id) === String(id));
-    if (!r || !r.val || !r.val.data) return;
-    const d = r.val.data;
+    if (!r) return;
+
+    // Tab 1 · Venvers fiscal validation.
     const head = panel.querySelector('#valHead');
     const body = panel.querySelector('#valBody');
-    let chipCls, chipTxt;
-    if (d.status === 'valido') {
-      chipCls = d.duplicado ? 'lx-val-warn' : 'lx-val-ok';
-      chipTxt = d.duplicado ? 'Factura válida' : 'Factura válida';
-    } else if (d.status === 'no_validado') {
-      chipCls = 'lx-val-bad';
-      chipTxt = 'Factura inválida';
+    const d = (r.val && r.val.data) || null;
+    if (d) {
+      let chipCls, chipTxt;
+      if (d.status === 'valido') {
+        chipCls = d.duplicado ? 'lx-val-warn' : 'lx-val-ok';
+        chipTxt = 'Factura válida';
+      } else {
+        chipCls = 'lx-val-bad';
+        chipTxt = d.status === 'no_validado' ? 'Factura inválida' : 'No válido';
+      }
+      const detalle = d.mensaje_full || d.mensaje || '';
+      head.innerHTML = `<span class="lx-valchip ${chipCls}">${esc(chipTxt)}</span>
+        ${detalle ? `<div class="mt-2" style="font-size:.82rem;color:var(--lx-muted)">${esc(detalle)}</div>` : ''}`;
+      body.innerHTML = (d.checks || []).map((c) => `
+        <div class="lx-valrow">
+          <i class="fa-solid ${VAL_IC[c.estado] || VAL_IC.na}"></i>
+          <div><div class="vn">${esc(c.validacion)} <small style="color:var(--lx-faint)">· ${esc(c.codigo)}</small></div>
+            ${c.explicacion ? `<div class="vd">${esc(c.explicacion)}</div>` : ''}</div>
+        </div>`).join('');
     } else {
-      chipCls = 'lx-val-bad';
-      chipTxt = 'No válido';
+      head.innerHTML = '<span class="lx-val lx-val-na">Sin validación fiscal todavía. Usa «Validar facturas».</span>';
+      body.innerHTML = '';
     }
-    const detalle = d.mensaje_full || d.mensaje || '';
-    head.innerHTML = `<span class="lx-valchip ${chipCls}">${esc(chipTxt)}</span>
-      ${detalle ? `<div class="mt-2" style="font-size:.82rem;color:var(--lx-muted)">${esc(detalle)}</div>` : ''}`;
-    body.innerHTML = (d.checks || []).map((c) => `
-      <div class="lx-valrow">
-        <i class="fa-solid ${VAL_IC[c.estado] || VAL_IC.na}"></i>
-        <div><div class="vn">${esc(c.validacion)} <small style="color:var(--lx-faint)">· ${esc(c.codigo)}</small></div>
-          ${c.explicacion ? `<div class="vd">${esc(c.explicacion)}</div>` : ''}</div>
-      </div>`).join('');
+
+    // Tab 2 · products.
+    renderProductos(r);
+
+    setModalTab('validacion');
     Lx.modal.show('modalValidacion');
   }
+
+  // Wire the modal tabs once.
+  panel.querySelectorAll('.lx-mtab').forEach((t) =>
+    t.addEventListener('click', () => setModalTab(t.dataset.mtab)));
 
   /* ---- categoría auto-suggest (demo heuristic; real map in config/smartker.php) ---- */
   function suggest(name, rfc) {
@@ -235,30 +306,77 @@ export function initGastos(Lx) {
     return new TextDecoder('utf-8').decode(bytes);
   };
 
-  /* ---- XML ↔ PDF pairing by filename (basename, with a UUID fallback) ----
-     A PDF pairs with the XML row of the same basename ("factura1.pdf" ↔
-     "factura1.xml"), or whose CFDI UUID matches the PDF name (SAT's usual
-     convention). PDFs dropped before their XML wait in `pendingPdfs`. */
-  const pendingPdfs = new Map();  // basename(lower) -> File
+  /* ---- XML ↔ PDF pairing by CONTENT (folio fiscal / UUID) ----
+     The PDF's text layer is read server-side (smalot/pdfparser) to pull its
+     UUID, which is matched against the XML row's UUID — so the pairing IS the
+     integrity check (a PDF only attaches to the invoice it actually belongs to).
+     When the PDF has no readable text (scanned/flattened), we fall back to the
+     filename basename and flag the row "no verificado". PDFs dropped before
+     their XML wait in `pendingPdfs`, keyed "uuid:<UUID>" or "name:<basename>". */
+  const pendingPdfs = new Map();
   const baseName = (n) => String(n || '').replace(/\.[^.]+$/, '').trim().toLowerCase();
+  const upUuid = (u) => String(u || '').toUpperCase();
 
-  const pdfMatchesRow = (bn, r) => r.tipo === 'cf' && !r.pdfB64 &&
-    (baseName(r.xmlName) === bn || (r.uuid && String(r.uuid).toLowerCase() === bn));
+  // Extract the PDF's UUID server-side. Returns { ok, uuid } or { ok:false, reason }.
+  async function extractPdfUuid(uri) {
+    try { return await Lx.http.post(window.LX_ROUTES.cfdiPdfUuid, { pdfB64: uri }); }
+    catch { return { ok: false, reason: 'error' }; }
+  }
 
-  async function setRowPdf(r, file) {
-    try { r.pdfB64 = await fileToDataUri(file); r.pdfName = file.name; } catch {}
+  async function setRowPdf(r, file, uri, verified) {
+    try {
+      r.pdfB64 = uri || await fileToDataUri(file);
+      r.pdfName = file.name;
+      r.pdfVerificado = verified;
+    } catch {}
   }
-  // Attach a loose PDF to an already-present row; false if nothing matches yet.
-  async function attachPdfToExistingRow(bn, file) {
-    const r = data.find((x) => pdfMatchesRow(bn, x));
-    if (!r) return false;
-    await setRowPdf(r, file); render();
-    return true;
+
+  /* Take in one PDF: extract its UUID, match it to an XML row by folio fiscal
+     (or to `preferRow` from the modal), else filename-fallback, else park it. */
+  async function intakePdf(file, preferRow = null) {
+    let uri;
+    try { uri = await fileToDataUri(file); }
+    catch { Lx.toast.error(`No se pudo leer ${file.name}.`); return; }
+
+    const ext = await extractPdfUuid(uri);
+
+    if (ext && ext.ok && ext.uuid) {
+      const u = upUuid(ext.uuid);
+      const r = data.find((x) => x.tipo === 'cf' && !x.pdfB64 && upUuid(x.uuid) === u);
+      if (r) { await setRowPdf(r, file, uri, true); render(); return; }
+      // The PDF's folio doesn't match the row the user picked in the modal.
+      if (preferRow && upUuid(preferRow.uuid) !== u) {
+        Lx.toast.error(`${file.name}: el folio fiscal del PDF no corresponde al XML.`);
+        return;
+      }
+      pendingPdfs.set('uuid:' + u, { file, uri, verified: true });
+      Lx.toast(`${file.name}: PDF en espera de su XML (se empareja por folio fiscal).`);
+      return;
+    }
+
+    // No readable UUID -> filename fallback, flagged "no verificado".
+    const bn = baseName(file.name);
+    const target = preferRow
+      || data.find((x) => x.tipo === 'cf' && !x.pdfB64 && baseName(x.xmlName) === bn);
+    if (target) {
+      await setRowPdf(target, file, uri, false); render();
+      Lx.toast.error(`${file.name}: adjuntado por nombre (el PDF no tiene folio verificable).`);
+      return;
+    }
+    pendingPdfs.set('name:' + bn, { file, uri, verified: false });
+    Lx.toast(`${file.name}: PDF en espera de su XML (sin folio; se empareja por nombre).`);
   }
-  // When a new XML row is created, pull a waiting PDF that matches it.
+
+  // When a new XML row is created, pull a waiting PDF that matches it (UUID first, then name).
   async function drainPendingFor(r) {
-    for (const [bn, file] of pendingPdfs) {
-      if (pdfMatchesRow(bn, r)) { pendingPdfs.delete(bn); await setRowPdf(r, file); return; }
+    const keys = ['uuid:' + upUuid(r.uuid), 'name:' + baseName(r.xmlName)];
+    for (const key of keys) {
+      if (pendingPdfs.has(key)) {
+        const v = pendingPdfs.get(key);
+        pendingPdfs.delete(key);
+        await setRowPdf(r, v.file, v.uri, v.verified);
+        return;
+      }
     }
   }
 
@@ -293,6 +411,26 @@ export function initGastos(Lx) {
       }
     }
 
+    // Conceptos -> productos (ClaveProdServ + Descripción). The 8-digit code
+    // encodes división|grupo|clase|clave (2-2-2-2); the official SAT descripción
+    // is filled later by the classifier. Deduped by code within the invoice.
+    const productos = [];
+    const seenCode = new Set();
+    for (const c of localEls(doc, 'Concepto')) {
+      const raw = (c.getAttribute('ClaveProdServ') || '').replace(/\D/g, '');
+      if (!raw) continue;
+      const code = raw.slice(0, 8).padStart(8, '0');
+      if (seenCode.has(code)) continue;
+      seenCode.add(code);
+      productos.push({
+        code,
+        concepto: (c.getAttribute('Descripcion') || '').trim(),
+        division: code.slice(0, 2), grupo: code.slice(2, 4),
+        clase: code.slice(4, 6), clave: code.slice(6, 8),
+        descripcion: '',
+      });
+    }
+
     return {
       total:          num(comp.getAttribute('Total')),
       subtotal:       num(comp.getAttribute('SubTotal')),
@@ -303,6 +441,7 @@ export function initGastos(Lx) {
       co:    em?.getAttribute('Nombre') || '(emisor s/n)',
       rfc:   em?.getAttribute('Rfc') || '',
       uuid:  tfd?.getAttribute('UUID') || '',
+      productos,
     };
   }
 
@@ -326,23 +465,22 @@ export function initGastos(Lx) {
       return;
     }
 
-    let pdfB64 = null, pdfName = null;
-    if (pdfFile) {
-      try { pdfB64 = await fileToDataUri(pdfFile); pdfName = pdfFile.name; } catch {}
-    }
-
     const cat = suggest(x.co, x.rfc);
     const row = {
       id: ++ID, tipo: 'cf', ...x, cat, auto: !!cat,
-      justificacion: '', xmlName: file.name, xmlB64: uri, pdfName, pdfB64,
+      justificacion: '', xmlName: file.name, xmlB64: uri, pdfName: null, pdfB64: null,
     };
     data.push(row);
-    if (!row.pdfB64) await drainPendingFor(row);   // a PDF dropped earlier may match
+    await drainPendingFor(row);     // a PDF dropped earlier may match by folio/name
     render();
     Lx.toast.ok(`${file.name}: ${money(x.total)} — ${x.co}`);
+
+    // Explicit PDF from the modal: pair it to this row (verified by folio).
+    if (pdfFile) await intakePdf(pdfFile, row);
   }
 
-  // Intake handler: accepts XML + PDF, pairs them by filename.
+  // Intake handler: XMLs first (so their rows exist), then PDFs matched by
+  // folio fiscal (UUID). Pairing is content-based; filename is only a fallback.
   async function readFiles(fileList) {
     const files = [...fileList];
     const isXml = (f) => /\.xml$/i.test(f.name) || f.type.includes('xml');
@@ -351,23 +489,8 @@ export function initGastos(Lx) {
     const xmls = files.filter(isXml);
     const pdfs = files.filter(isPdf);
 
-    // Index this batch's PDFs by basename so each XML can grab its pair.
-    const pdfByBase = new Map();
-    pdfs.forEach((f) => pdfByBase.set(baseName(f.name), f));
-
-    for (const xf of xmls) {
-      const bn = baseName(xf.name);
-      const pf = pdfByBase.get(bn) || null;
-      if (pf) pdfByBase.delete(bn);
-      await addFromXmlFile(xf, pf);   // also drains the pending pool (UUID match)
-    }
-
-    // Leftover PDFs: attach to an existing row (basename/UUID), else park them.
-    let parked = 0;
-    for (const [bn, f] of pdfByBase) {
-      if (!(await attachPdfToExistingRow(bn, f))) { pendingPdfs.set(bn, f); parked++; }
-    }
-    if (parked) Lx.toast(`${parked} PDF en espera de su XML (se emparejan por nombre).`);
+    for (const xf of xmls) await addFromXmlFile(xf);
+    for (const pf of pdfs) await intakePdf(pf);
 
     const ignored = files.length - xmls.length - pdfs.length;
     if (ignored > 0) Lx.toast.error('Se ignoraron archivos que no son XML ni PDF.');
@@ -405,10 +528,17 @@ export function initGastos(Lx) {
       // Parsed taxes from the CFDI (fall back to the derived IVA when absent).
       const ivaVal = r.tipo === 'cf' ? (r.iva_trasladado != null ? r.iva_trasladado : ivaOf(r)) : null;
       const isrVal = r.tipo === 'cf' ? (r.isr_retenido != null ? r.isr_retenido : 0) : null;
+      // PDF pill: green when paired+verified by folio, amber when attached by
+      // name (folio not verifiable), red when missing.
+      const pdfCls = !r.pdfB64 ? 'lx-pill--danger'
+        : (r.pdfVerificado === false ? 'lx-pill--unver' : 'lx-pill--cf');
+      const pdfTitle = !r.pdfB64 ? 'Sin PDF'
+        : (r.pdfVerificado === false ? `${r.pdfName || 'PDF'} — adjuntado por nombre (folio no verificado)` : (r.pdfName || 'PDF'));
+      const pdfTxt = r.pdfB64 && r.pdfVerificado === false ? 'PDF ⚠' : 'PDF';
       const chips = r.tipo === 'cf' ? `
         <div class="mt-1 d-flex gap-1">
           <span class="lx-pill lx-pill--cf" title="${esc(r.xmlName || '')}"><i class="fa-solid fa-code"></i> XML</span>
-          <span class="lx-pill ${r.pdfB64 ? 'lx-pill--cf' : 'lx-pill--danger'}" title="${esc(r.pdfName || 'Sin PDF')}"><i class="fa-regular fa-file-pdf"></i> PDF</span>
+          <span class="lx-pill ${pdfCls}" title="${esc(pdfTitle)}"><i class="fa-regular fa-file-pdf"></i> ${pdfTxt}</span>
         </div>` : '';
       return `<tr>
         <td data-label="Tipo"><span class="lx-pill ${r.tipo === 'cf' ? 'lx-pill--cf' : 'lx-pill--sf'}">

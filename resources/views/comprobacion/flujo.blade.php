@@ -12,6 +12,8 @@
             empleadoBuscar:     @json(route('api.empleado.buscar')),
             cfdiParse:          @json(route('api.cfdi.parse')),
             cfdiValidar:        @json(route('api.cfdi.validar')),
+            cfdiPdfUuid:        @json(route('api.cfdi.pdf_uuid')),
+            cfdiClasificar:     @json(route('api.cfdi.clasificar')),
             comprobacionPdf:    @json(route('api.comprobacion.pdf')),
             comprobacionEnviar: @json(route('api.comprobacion.enviar')),
         };

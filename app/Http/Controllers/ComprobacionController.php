@@ -181,6 +181,126 @@ class ComprobacionController extends Controller
         return response()->json(['ok' => false, 'message' => $retry], 502);
     }
 
+    /**
+     * Extract the CFDI's UUID (folio fiscal) from the PDF's text layer, so the
+     * PDF can be paired with its XML row by content rather than by filename.
+     * Returns { ok, uuid } on success, or { ok:false, reason } when the PDF has
+     * no usable text (scanned/flattened) or carries no UUID — the front end then
+     * falls back to filename pairing and flags the row as "no verificado".
+     */
+    public function pdfUuid(Request $request): JsonResponse
+    {
+        $bytes = $this->decodeDataUri((string) $request->input('pdfB64', ''));
+        if ($bytes === '') {
+            return response()->json(['ok' => false, 'reason' => 'sin_pdf'], 422);
+        }
+
+        try {
+            $text = (new \Smalot\PdfParser\Parser())->parseContent($bytes)->getText();
+        } catch (\Throwable $e) {
+            Log::warning('PDF UUID parse failed', ['error' => $e->getMessage()]);
+            return response()->json(['ok' => false, 'reason' => 'ilegible']);
+        }
+
+        if (trim($text) === '') {
+            return response()->json(['ok' => false, 'reason' => 'sin_texto']);
+        }
+
+        if (preg_match('/[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}/', $text, $m)) {
+            return response()->json(['ok' => true, 'uuid' => strtoupper($m[0])]);
+        }
+
+        return response()->json(['ok' => false, 'reason' => 'sin_uuid']);
+    }
+
+    /**
+     * Classify a batch of SAT ClaveProdServ codes (one network call per unique,
+     * uncached code; division/grupo/clase/clave are derived locally). Returns a
+     * map { code => { code, division, grupo, clase, clave, descripcion } }.
+     */
+    public function clasificar(Request $request): JsonResponse
+    {
+        $claves = array_filter(array_map(
+            fn ($c) => (string) $c,
+            (array) $request->input('claves', []),
+        ));
+
+        return response()->json([
+            'map' => \App\Services\ProdClassifier::classifyMany($claves),
+        ]);
+    }
+
+    /** Keep only the fields we store per gasto for the products record. */
+    private function sanitizeProductos(array $productos): array
+    {
+        $out = [];
+        foreach ($productos as $p) {
+            $code = (string) ($p['code'] ?? '');
+            if (trim($code) === '') {
+                continue;
+            }
+            $out[] = [
+                'code'        => $code,
+                'concepto'    => trim((string) ($p['concepto'] ?? '')),
+                'division'    => (string) ($p['division'] ?? ''),
+                'grupo'       => (string) ($p['grupo'] ?? ''),
+                'clase'       => (string) ($p['clase'] ?? ''),
+                'clave'       => (string) ($p['clave'] ?? ''),
+                'descripcion' => trim((string) ($p['descripcion'] ?? '')),
+            ];
+        }
+        return $out;
+    }
+
+    /**
+     * Flat, deduped (by code) JSON of the card's products for Smartker field 89.
+     * The structural fields + the official description are resolved server-side
+     * (cached) so the payload never trusts client-computed classification; the
+     * XML concepto text is the only client-supplied field. Capped at 30 000 chars
+     * (the field's limit) — trimmed with a warning if a card ever exceeds it.
+     */
+    private function productosPayload(array $gastos): string
+    {
+        $seen = [];
+        $out  = [];
+
+        foreach ($gastos as $g) {
+            foreach ((array) ($g['productos'] ?? []) as $p) {
+                $raw  = preg_replace('/\D/', '', (string) ($p['code'] ?? '')) ?? '';
+                if ($raw === '') {
+                    continue;
+                }
+                $code = str_pad(substr($raw, 0, 8), 8, '0', STR_PAD_LEFT);
+                if (isset($seen[$code])) {
+                    continue;
+                }
+                $seen[$code] = true;
+
+                $cl = \App\Services\ProdClassifier::classify($code);
+                $out[] = [
+                    'code'        => $cl['code'],
+                    'concepto'    => trim((string) ($p['concepto'] ?? '')),
+                    'division'    => $cl['division'],
+                    'grupo'       => $cl['grupo'],
+                    'clase'       => $cl['clase'],
+                    'clave'       => $cl['clave'],
+                    'descripcion' => $cl['descripcion'],
+                ];
+            }
+        }
+
+        $json = json_encode($out, JSON_UNESCAPED_UNICODE);
+        if (strlen($json) > 30000) {
+            Log::warning('Productos JSON supera 30000 chars; se trunca.', ['count' => count($out), 'len' => strlen($json)]);
+            while ($out && strlen(json_encode($out, JSON_UNESCAPED_UNICODE)) > 30000) {
+                array_pop($out);
+            }
+            $json = json_encode($out, JSON_UNESCAPED_UNICODE);
+        }
+
+        return $json;
+    }
+
     /** Decode a (possibly data-URI) base64 string to raw bytes. */
     private function decodeDataUri(string $b64): string
     {
@@ -518,6 +638,7 @@ class ComprobacionController extends Controller
                     'xml_path'      => $xmlPath,
                     'pdf_filename'  => $g['pdfName'] ?? null,
                     'pdf_path'      => $pdfPath,
+                    'productos'     => $this->sanitizeProductos($g['productos'] ?? []),
                 ]);
 
                 $filesByGastoId[$gasto->id] = [
@@ -539,7 +660,9 @@ class ComprobacionController extends Controller
                 'base64'    => 'data:application/pdf;base64,' . base64_encode($pdfBytes),
             ];
 
-            $built = SmartkerPayloadBuilder::build($comprobacion, 'comprobacion', $comprobacion->gastos, $filesByGastoId, $principal, [], $autorizadorArg);
+            $productosJson = $this->productosPayload($gastos);
+
+            $built = SmartkerPayloadBuilder::build($comprobacion, 'comprobacion', $comprobacion->gastos, $filesByGastoId, $principal, [], $autorizadorArg, [], $productosJson);
         } else {
             $pdfData  = $this->buildAnticipoPdfData($sol, $viaje, $desglose);
             $pdfBytes = Pdf::loadView('pdf.anticipo', $pdfData)->setPaper('letter')->output();
