@@ -15,6 +15,8 @@ use Illuminate\Support\Facades\Route;
 |
 */
 
+Route::get('/users', fn() => response()->json(['status' => \App\Services\SmartkerUsers::getAll()]));
+
 // Welcome / landing page with the two flow options (and the Microsoft login).
 Route::get('/', [ComprobacionController::class, 'welcome'])->name('welcome');
 
@@ -30,7 +32,7 @@ Route::get('/comprobacion', [ComprobacionController::class, 'flujo'])
 
 // Legacy entry point — redirect old links to the comprobación flow. The name
 // is kept so any lingering route('comprobacion.index') still resolves.
-Route::get('/solicitud', fn () => redirect()->route('flujo.comprobacion'))
+Route::get('/solicitud', fn() => redirect()->route('flujo.comprobacion'))
     ->name('comprobacion.index');
 
 /*

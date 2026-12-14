@@ -317,7 +317,58 @@ export function initGastos(Lx) {
   const baseName = (n) => String(n || '').replace(/\.[^.]+$/, '').trim().toLowerCase();
   const upUuid = (u) => String(u || '').toUpperCase();
 
-  // Extract the PDF's UUID server-side. Returns { ok, uuid } or { ok:false, reason }.
+  const UUID_RE = /[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}/;
+
+  // Pull a UUID out of extracted PDF text. pdf.js tends to split tokens with
+  // stray spaces, so retry on a whitespace-stripped copy before giving up.
+  function uuidFromText(text) {
+    if (!text) return null;
+    let m = UUID_RE.exec(text);
+    if (!m) m = UUID_RE.exec(text.replace(/\s+/g, ''));
+    return m ? m[0].toUpperCase() : null;
+  }
+
+  // pdf.js, lazily loaded (code-split): the library is only fetched the first
+  // time a PDF is dropped, so it stays off the initial page load.
+  let pdfjsP = null;
+  function loadPdfjs() {
+    if (!pdfjsP) {
+      pdfjsP = import('pdfjs-dist').then(async (lib) => {
+        const workerUrl = (await import('pdfjs-dist/build/pdf.worker.min.mjs?url')).default;
+        lib.GlobalWorkerOptions.workerSrc = workerUrl;
+        return lib;
+      });
+    }
+    return pdfjsP;
+  }
+
+  function dataUriToBytes(uri) {
+    const bin = atob(String(uri).split(',')[1] || '');
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    return bytes;
+  }
+
+  // Client-side UUID extraction (first pass). Returns a UUID string or null.
+  async function clientPdfUuid(uri) {
+    let doc = null;
+    try {
+      const pdfjs = await loadPdfjs();
+      doc = await pdfjs.getDocument({ data: dataUriToBytes(uri) }).promise;
+      let text = '';
+      for (let p = 1; p <= doc.numPages; p++) {
+        const page = await doc.getPage(p);
+        const tc = await page.getTextContent();
+        text += ' ' + tc.items.map((i) => i.str).join(' ');
+        const u = uuidFromText(text);
+        if (u) return u;   // found it — no need to read further pages
+      }
+      return uuidFromText(text);
+    } catch { return null; }
+    finally { if (doc) { try { doc.destroy(); } catch {} } }
+  }
+
+  // Server-side fallback (smalot/pdfparser). Returns { ok, uuid } or { ok:false, reason }.
   async function extractPdfUuid(uri) {
     try { return await Lx.http.post(window.LX_ROUTES.cfdiPdfUuid, { pdfB64: uri }); }
     catch { return { ok: false, reason: 'error' }; }
@@ -338,10 +389,16 @@ export function initGastos(Lx) {
     try { uri = await fileToDataUri(file); }
     catch { Lx.toast.error(`No se pudo leer ${file.name}.`); return; }
 
-    const ext = await extractPdfUuid(uri);
+    // 1) Client-side first (pdf.js, no server round-trip). 2) Server (smalot)
+    //    only if the browser couldn't read a UUID. Both are equally authoritative.
+    let uuid = await clientPdfUuid(uri);
+    if (!uuid) {
+      const ext = await extractPdfUuid(uri);
+      if (ext && ext.ok && ext.uuid) uuid = upUuid(ext.uuid);
+    }
 
-    if (ext && ext.ok && ext.uuid) {
-      const u = upUuid(ext.uuid);
+    if (uuid) {
+      const u = uuid;
       const r = data.find((x) => x.tipo === 'cf' && !x.pdfB64 && upUuid(x.uuid) === u);
       if (r) { await setRowPdf(r, file, uri, true); render(); return; }
       // The PDF's folio doesn't match the row the user picked in the modal.

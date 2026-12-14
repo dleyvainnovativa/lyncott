@@ -33,6 +33,23 @@ class SmartkerUsers
 
         return self::$cache;
     }
+    /** @return array<int,array> the Smartker user directory (empty on any failure). */
+    public static function getAll(): array
+    {
+        if (self::$cache !== null) {
+            return self::$cache;
+        }
+
+        try {
+            self::$cache = SmartkerClient::users();
+            return self::$cache;
+        } catch (\Throwable $e) {
+            Log::warning('Smartker users fetch failed', ['error' => $e->getMessage()]);
+            self::$cache = [];
+        }
+
+        return self::$cache;
+    }
 
     /** Smartker user id whose email matches $email (case-insensitive), or null. */
     public static function idByEmail(?string $email): ?int

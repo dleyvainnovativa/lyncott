@@ -122,12 +122,12 @@ class SmartkerPayloadBuilder
             'observaciones'   => $observaciones,
             'departamento'    => $c->departamento,
             'centro_costos'   => $c->centro_costos,
-            'clabe'           => $c->clabe,
+            'clabe'           => $c->clabe ?? 'opcional_test',
             'sucursal'        => $c->sucursal_cedis,
-            'banco'           => $c->banco,
+            'banco'           => $c->banco ?? 'opcional_test',
             'monto'           => self::num($flujo === 'anticipo' ? $c->monto_anticipo : $c->monto_comprobacion),
             'moneda'          => $c->moneda ?: 'MXN',
-            'referencia'      => $c->referencia,
+            'referencia'      => $c->referencia ?? 'opcional_test',
             'tarjeta'         => trim((string) ($c->tarjeta_nombre ?? '')
                 . (($c->tarjeta_numero ?? '') ? ' · ' . $c->tarjeta_numero : '')),
             // Desglose del anticipo (Smartker 43-47).
@@ -136,7 +136,10 @@ class SmartkerPayloadBuilder
             'desglose_peajes'    => self::num($d['peajes'] ?? 0),
             'desglose_otros'     => self::num($otrosSum),
             'autorizador'     => $autorizadorVal,
+            // "Propietario" = correo del empleado (columna legacy correo_usuario_carga).
             'correo_empleado' => $c->correo_usuario_carga,
+            // "Creado por" = correo Firebase del capturista.
+            'correo_creador'  => $c->correo_creador,
             'fecha_dispersacion' => $c->fecha_dispersacion?->toDateString() ?? '',
         ];
     }

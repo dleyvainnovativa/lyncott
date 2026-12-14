@@ -221,7 +221,7 @@ class ComprobacionController extends Controller
     public function clasificar(Request $request): JsonResponse
     {
         $claves = array_filter(array_map(
-            fn ($c) => (string) $c,
+            fn($c) => (string) $c,
             (array) $request->input('claves', []),
         ));
 
@@ -500,6 +500,20 @@ class ComprobacionController extends Controller
         $correoEmpleado    = $empleado?->correo ?: ($sol['correo'] ?? null);
         $autorizadorCorreo = $empleado?->autorizador_correo ?: ($sol['autorizador_correo'] ?? null);
 
+        // "Creado por": correo de la cuenta Firebase que captura (la sesión ya pasó
+        // por EnsureFirebaseSession, así que siempre está disponible).
+        $correoCreador = session('firebase_user.email');
+
+        Log::info('Procesando comprobación', [
+            'flujo'               => $flujo,
+            'numero_empleado'     => $sol['numero_empleado'] ?? null,
+            'correo_empleado'     => $correoEmpleado,
+            'autorizador_correo'  => $autorizadorCorreo,
+            'correo_creador'      => $correoCreador,
+            'gastos_count'        => count($gastos),
+            'desglose_count'      => count($desglose),
+        ]);
+
         // Match the autorizador against Smartker's user directory -> Smartker user id.
         $autorizadorId = \App\Services\SmartkerUsers::idByEmail($autorizadorCorreo);
         if ($autorizadorCorreo && $autorizadorId === null) {
@@ -573,7 +587,8 @@ class ComprobacionController extends Controller
             'tipo_solicitud'     => $flujo,
             'numero_empleado'    => $sol['numero_empleado'] ?? '',
             'nombre_empleado'    => $sol['nombre_completo'] ?? '',
-            'correo_usuario_carga' => $correoEmpleado,
+            'correo_usuario_carga' => $correoEmpleado,   // legacy name: guarda el correo del EMPLEADO ("Propietario")
+            'correo_creador'     => $correoCreador,       // correo Firebase del capturista ("Creado por")
             'rfc'                => $sol['rfc'] ?? null,
             'departamento'       => $sol['departamento'] ?? null,
             'gerencia'           => $sol['gerencia'] ?? null,

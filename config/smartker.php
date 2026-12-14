@@ -90,9 +90,13 @@ return [
             // recibe el JSON plano de productos de la comprobación. Fijo en 89;
             // se puede sobreescribir con SMARTKER_COMP_PRODUCTOS_FIELD.
             'productos'             => env('SMARTKER_COMP_PRODUCTOS_FIELD') ? (int) env('SMARTKER_COMP_PRODUCTOS_FIELD') : 89,
+            // Correos: "Creado por" (81) = correo Firebase del capturista;
+            // "Propietario" (83) = correo del empleado (ojo: vive en la columna
+            // legacy `correo_usuario_carga`, que en realidad guarda el del empleado).
+            'correo_creador'        => env('SMARTKER_COMP_CREADOR_FIELD') ? (int) env('SMARTKER_COMP_CREADOR_FIELD') : 81,
             // Correo del empleado (usuario de carga). Set the real Smartker fieldId in .env
             // (SMARTKER_COMP_CORREO_FIELD); until then it is not emitted.
-            'correo_empleado'       => env('SMARTKER_COMP_CORREO_FIELD') ? (int) env('SMARTKER_COMP_CORREO_FIELD') : null,
+            'correo_empleado'       => env('SMARTKER_COMP_CORREO_FIELD') ? (int) env('SMARTKER_COMP_CORREO_FIELD') : 83,
         ],
 
         // Anticipo form — new Smartker IDs 1-16 (2026-11-24).
@@ -121,8 +125,11 @@ return [
             'tabla'              => true, // fieldId 79, desglose itemizado (concepto/total/archivo)
             'fecha_dispersacion' => 47,
             'autorizador' => 41,
+            // Correos: "Creado por" (80) = correo Firebase del capturista;
+            // "Propietario" (82) = correo del empleado (columna legacy `correo_usuario_carga`).
+            'correo_creador'  => env('SMARTKER_ANT_CREADOR_FIELD') ? (int) env('SMARTKER_ANT_CREADOR_FIELD') : 80,
             // Correo del empleado (usuario de carga). Set SMARTKER_ANT_CORREO_FIELD in .env.
-            'correo_empleado' => env('SMARTKER_ANT_CORREO_FIELD') ? (int) env('SMARTKER_ANT_CORREO_FIELD') : null,
+            'correo_empleado' => env('SMARTKER_ANT_CORREO_FIELD') ? (int) env('SMARTKER_ANT_CORREO_FIELD') : 82,
         ],
     ],
 
