@@ -655,7 +655,6 @@ class ComprobacionController extends Controller
             // Principal file = the generated Lyncott "COMPROBACION GASTOS" PDF (this card only).
             $pdfData  = $this->buildPdfData($sol, $viaje, $gastos, [
                 'folio'      => $comprobacion->folio(),
-                'docto_prv'  => $comprobacion->doctoPrv(),
                 'poliza_num' => 'D ' . str_pad((string) $comprobacion->id, 4, '0', STR_PAD_LEFT),
             ]);
             $pdfBytes = Pdf::loadView('pdf.detalle', $pdfData)->setPaper('letter')->output();
@@ -723,7 +722,7 @@ class ComprobacionController extends Controller
 
     /**
      * Build the ERP-style comprobación document: Relación de Facturas + Póliza Contable.
-     * $opts: ['folio' => ..., 'docto_prv' => ..., 'poliza_num' => ...] (optional).
+     * $opts: ['folio' => ..., 'poliza_num' => ...] (optional).
      */
     private function buildPdfData(array $sol, array $viaje, array $gastos, array $opts = []): array
     {
@@ -758,7 +757,6 @@ class ComprobacionController extends Controller
                 'documento'      => $opts['folio'] ?? 'BORRADOR',
                 'fecha'          => Carbon::now('America/Mexico_City')->format('d-m-Y'),
                 'moneda'         => $moneda,
-                'docto_prv'      => $opts['docto_prv'] ?? '—',
                 'referencia'     => $comprobadoPor,
                 'fecha_pago'     => '',
                 'comprobado_por' => $comprobadoPor,

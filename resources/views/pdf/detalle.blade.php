@@ -84,7 +84,6 @@
                     <tr><td class="k">Documento</td><td class="v">{{ $meta['documento'] }}</td></tr>
                     <tr><td class="k">Fecha</td><td class="v">{{ $meta['fecha'] }}</td></tr>
                     <tr><td class="k">Moneda</td><td class="v">{{ $meta['moneda'] }}</td></tr>
-                    <tr><td class="k">DoctoPrv</td><td class="v">{{ $meta['docto_prv'] }}</td></tr>
                     <tr><td class="k">Referencia</td><td class="v">{{ $meta['referencia'] }}</td></tr>
                     <tr><td class="k">Fecha de Pago</td><td class="v">{{ $meta['fecha_pago'] ?: '—' }}</td></tr>
                 </table>
