@@ -97,6 +97,10 @@ return [
             // Correo del empleado (usuario de carga). Set the real Smartker fieldId in .env
             // (SMARTKER_COMP_CORREO_FIELD); until then it is not emitted.
             'correo_empleado'       => env('SMARTKER_COMP_CORREO_FIELD') ? (int) env('SMARTKER_COMP_CORREO_FIELD') : 83,
+            // Documento (90) = folio interno del PDF resumen (LX-#####);
+            // DoctoPrv (92) = documento de proveedor en cuentas por pagar (XA8001-#######).
+            'documento'             => env('SMARTKER_COMP_DOCUMENTO_FIELD') ? (int) env('SMARTKER_COMP_DOCUMENTO_FIELD') : 90,
+            'docto_prv'             => env('SMARTKER_COMP_DOCTOPRV_FIELD') ? (int) env('SMARTKER_COMP_DOCTOPRV_FIELD') : 92,
         ],
 
         // Anticipo form — new Smartker IDs 1-16 (2026-11-24).

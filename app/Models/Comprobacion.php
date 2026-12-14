@@ -35,9 +35,19 @@ class Comprobacion extends Model
         return $this->hasMany(SmartkerPayload::class);
     }
 
-    /** Human-friendly folio for display (e.g. LX-00042). */
+    /** Human-friendly folio for display (e.g. LX-00042) — "Documento". */
     public function folio(): string
     {
         return 'LX-' . str_pad((string) $this->id, 5, '0', STR_PAD_LEFT);
+    }
+
+    /**
+     * DoctoPrv = "Documento de Proveedor": the provider/vendor document reference
+     * in the accounts-payable (cuentas por pagar) module of the destination ERP.
+     * We fabricate it from the comprobación id (e.g. XA8001-0000042).
+     */
+    public function doctoPrv(): string
+    {
+        return 'XA8001-' . str_pad((string) $this->id, 7, '0', STR_PAD_LEFT);
     }
 }

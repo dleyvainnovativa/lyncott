@@ -127,7 +127,10 @@ class SmartkerPayloadBuilder
             'banco'           => $c->banco ?? 'opcional_test',
             'monto'           => self::num($flujo === 'anticipo' ? $c->monto_anticipo : $c->monto_comprobacion),
             'moneda'          => $c->moneda ?: 'MXN',
-            'referencia'      => $c->referencia ?? 'opcional_test',
+            'referencia'      => $c->nombre_empleado,   // Referencia = nombre del empleado (antes placeholder "opcional_test")
+            // Documento = folio interno del PDF resumen (LX-#####); DoctoPrv = documento de proveedor (XA8001-#######).
+            'documento'       => $c->folio(),
+            'docto_prv'       => $c->doctoPrv(),
             'tarjeta'         => trim((string) ($c->tarjeta_nombre ?? '')
                 . (($c->tarjeta_numero ?? '') ? ' · ' . $c->tarjeta_numero : '')),
             // Desglose del anticipo (Smartker 43-47).

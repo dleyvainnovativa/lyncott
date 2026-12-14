@@ -221,7 +221,7 @@ class ComprobacionController extends Controller
     public function clasificar(Request $request): JsonResponse
     {
         $claves = array_filter(array_map(
-            fn($c) => (string) $c,
+            fn ($c) => (string) $c,
             (array) $request->input('claves', []),
         ));
 
@@ -504,16 +504,6 @@ class ComprobacionController extends Controller
         // por EnsureFirebaseSession, así que siempre está disponible).
         $correoCreador = session('firebase_user.email');
 
-        Log::info('Procesando comprobación', [
-            'flujo'               => $flujo,
-            'numero_empleado'     => $sol['numero_empleado'] ?? null,
-            'correo_empleado'     => $correoEmpleado,
-            'autorizador_correo'  => $autorizadorCorreo,
-            'correo_creador'      => $correoCreador,
-            'gastos_count'        => count($gastos),
-            'desglose_count'      => count($desglose),
-        ]);
-
         // Match the autorizador against Smartker's user directory -> Smartker user id.
         $autorizadorId = \App\Services\SmartkerUsers::idByEmail($autorizadorCorreo);
         if ($autorizadorCorreo && $autorizadorId === null) {
@@ -665,7 +655,7 @@ class ComprobacionController extends Controller
             // Principal file = the generated Lyncott "COMPROBACION GASTOS" PDF (this card only).
             $pdfData  = $this->buildPdfData($sol, $viaje, $gastos, [
                 'folio'      => $comprobacion->folio(),
-                'docto_prv'  => 'XA8001-' . str_pad((string) $comprobacion->id, 7, '0', STR_PAD_LEFT),
+                'docto_prv'  => $comprobacion->doctoPrv(),
                 'poliza_num' => 'D ' . str_pad((string) $comprobacion->id, 4, '0', STR_PAD_LEFT),
             ]);
             $pdfBytes = Pdf::loadView('pdf.detalle', $pdfData)->setPaper('letter')->output();
