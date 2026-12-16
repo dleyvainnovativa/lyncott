@@ -102,6 +102,21 @@ class ComprobacionController extends Controller
             return response()->json(['ok' => false, 'message' => 'No se recibió el XML del comprobante.'], 422);
         }
 
+        // 1ª validación (nuestra): el RFC receptor debe estar en el listado
+        // autorizado. Si pasa, sigue el flujo normal de Venvers; si no, se
+        // rechaza aquí con mensaje claro y sin llamar a Venvers. Lista vacía
+        // => se omite y se delega todo a Venvers.
+        $permitidos = (array) config('receptores.permitidos', []);
+        if ($permitidos) {
+            $rfcReceptor = $this->receptorRfc($xml);
+            if ($rfcReceptor === '' || ! in_array($rfcReceptor, $permitidos, true)) {
+                $msg = $rfcReceptor === ''
+                    ? 'El CFDI no tiene RFC receptor.'
+                    : "El RFC receptor {$rfcReceptor} no está autorizado para esta empresa.";
+                return response()->json($this->noValidado($msg, 'RFC_RECEPTOR', 'RFC receptor autorizado'));
+            }
+        }
+
         $key = (string) config('venvers.key');
         if ($key === '') {
             return response()->json([
@@ -151,6 +166,14 @@ class ComprobacionController extends Controller
         // Backward-compat: legacy ValidacionFiscal 400-with-body (errorCode/matriz).
         if ($status === 400 && ! empty($json['data'])) {
             return response()->json(\App\Services\ValidacionFiscal::normalize($json));
+        }
+
+        // Venvers rechazó con un mensaje legible (p. ej. 422: el RFC receptor no
+        // está en SU listado de empresa). Se muestra como "Factura inválida" con
+        // el motivo, en lugar de un error crudo / reintentable.
+        $venversMsg = trim((string) ($json['message'] ?? ''));
+        if ($status === 422 && $venversMsg !== '') {
+            return response()->json($this->noValidado($venversMsg, 'RFC_RECEPTOR_VENVERS', 'Receptor (Venvers)'));
         }
 
         // Codes that won't fix on retry -> "No validado" with a specific message.
@@ -299,6 +322,40 @@ class ComprobacionController extends Controller
         }
 
         return $json;
+    }
+
+    /** Extract the Receptor RFC from a CFDI (uppercased), or '' if absent. */
+    private function receptorRfc(string $xml): string
+    {
+        // Namespace-agnostic: matches <cfdi:Receptor ... Rfc="..."> in any attribute order.
+        if (preg_match('/<\w*:?Receptor\b[^>]*?\bRfc\s*=\s*"([^"]+)"/i', $xml, $m)) {
+            return strtoupper(trim($m[1]));
+        }
+        return '';
+    }
+
+    /**
+     * Normalized "Factura inválida" (no_validado) result the front end already
+     * renders cleanly: a red chip + the reason in the detail modal, with a
+     * failed-check row. Used for a definitive rejection that won't fix on retry.
+     */
+    private function noValidado(string $msg, string $codigo = 'VALIDACION', string $validacion = 'Validación'): array
+    {
+        return [
+            'ok'        => true,
+            'esValido'  => false,
+            'status'    => 'no_validado',
+            'duplicado' => false,
+            'mensaje'      => $msg,
+            'mensaje_full' => $msg,
+            'checks'    => [[
+                'validacion'  => $validacion,
+                'codigo'      => $codigo,
+                'estado'      => 'fail',
+                'explicacion' => $msg,
+            ]],
+            'fallidas'  => [$codigo],
+        ];
     }
 
     /** Decode a (possibly data-URI) base64 string to raw bytes. */
