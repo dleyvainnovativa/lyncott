@@ -568,6 +568,15 @@ export function initGastos(Lx) {
     const razon = (R.razon_receptor || {})[x.receptorRfc];
     if (razon && x.receptorNombre && x.receptorNombre.toUpperCase() !== String(razon).toUpperCase())
       adv.push({ codigo: 'RAZON_RECEPTOR', texto: `Razón social del receptor "${x.receptorNombre}" (se esperaba "${razon}").` });
+    // RESICO: Persona Física (RFC 13) + régimen 626 => retención ISR 1.25% del
+    // subtotal. Se calcula y se registra (override), y se avisa al Revisor.
+    const resicoReg = R.regimen_resico || '626';
+    const tasa = (typeof R.isr_resico_tasa === 'number') ? R.isr_resico_tasa : 0.0125;
+    if ((x.rfc || '').length === 13 && x.regimenEmisor === resicoReg) {
+      const isr = round2((+x.subtotal || 0) * tasa);
+      x.isr_retenido = isr;   // registrar: fluye a la póliza, los totales y el envío
+      adv.push({ codigo: 'ISR_RESICO', texto: `Emisor RESICO (PF, régimen ${resicoReg}): se registró retención ISR ${(tasa * 100).toFixed(2)}% = ${money(isr)}.` });
+    }
     return { advertencias: adv, noRegistrable: false };
   }
 

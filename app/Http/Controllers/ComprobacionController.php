@@ -274,6 +274,29 @@ class ComprobacionController extends Controller
         return $just !== '' ? $just . ' — ' . $aviso : $aviso;
     }
 
+    /**
+     * RESICO (Fase 3): para un emisor Persona Física (RFC de 13 caracteres) en
+     * régimen 626, la retención de ISR debe ser 1.25% del subtotal. Se calcula y
+     * se registra (override) de forma autoritativa en el servidor, sin confiar en
+     * el valor del cliente. No aplica a los demás emisores.
+     */
+    private function aplicarIsrResico(array $gastos): array
+    {
+        $reg  = (string) config('reglas_cfdi.regimen_resico', '626');
+        $tasa = (float) config('reglas_cfdi.isr_resico_tasa', 0.0125);
+
+        foreach ($gastos as &$g) {
+            $rfc     = strtoupper(trim((string) ($g['rfc'] ?? '')));
+            $regimen = trim((string) ($g['regimenEmisor'] ?? ''));
+            if (strlen($rfc) === 13 && $regimen === $reg) {
+                $g['isr_retenido'] = round((float) ($g['subtotal'] ?? 0) * $tasa, 2);
+            }
+        }
+        unset($g);
+
+        return $gastos;
+    }
+
     /** Keep only the fields we store per gasto for the products record. */
     private function sanitizeProductos(array $productos): array
     {
@@ -496,7 +519,7 @@ class ComprobacionController extends Controller
                 ->setPaper('letter')->stream('anticipo.pdf');
         }
 
-        $data = $this->buildPdfData($sol, $viaje, (array) $request->input('gastos', []));
+        $data = $this->buildPdfData($sol, $viaje, $this->aplicarIsrResico((array) $request->input('gastos', [])));
         return Pdf::loadView('pdf.detalle', $data)->setPaper('letter')->stream('detalle-gastos.pdf');
     }
 
@@ -648,6 +671,10 @@ class ComprobacionController extends Controller
     /** Creates one Comprobación from a set of gastos (one card): persists, builds its PDF + Smartker submission. */
     private function procesarComprobacion(string $flujo, array $sol, array $viaje, array $gastos, array $desglose = []): array
     {
+        // RESICO: registrar la retención ISR 1.25% antes de persistir y de armar
+        // la póliza/PDF, para que todo (modelo, totales y Smartker) quede igual.
+        $gastos = $this->aplicarIsrResico($gastos);
+
         // Resolve the employee (by número) for the email + autorizador, from our DB
         // (trusted) rather than the client-submitted solicitante payload.
         $empleado = Empleado::where('numero_empleado', $sol['numero_empleado'] ?? '')->first();
