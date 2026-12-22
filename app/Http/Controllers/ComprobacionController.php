@@ -102,19 +102,12 @@ class ComprobacionController extends Controller
             return response()->json(['ok' => false, 'message' => 'No se recibió el XML del comprobante.'], 422);
         }
 
-        // 1ª validación (nuestra): el RFC receptor debe estar en el listado
-        // autorizado. Si pasa, sigue el flujo normal de Venvers; si no, se
-        // rechaza aquí con mensaje claro y sin llamar a Venvers. Lista vacía
+        // 1ª validación (nuestra): identidad del receptor (RFC + CP + régimen),
+        // ANTES de Venvers. Si pasa, sigue el flujo normal; si no, se rechaza
+        // aquí (BLOQUEA) con mensaje claro y sin llamar a Venvers. Mapa vacío
         // => se omite y se delega todo a Venvers.
-        $permitidos = (array) config('receptores.permitidos', []);
-        if ($permitidos) {
-            $rfcReceptor = $this->receptorRfc($xml);
-            if ($rfcReceptor === '' || ! in_array($rfcReceptor, $permitidos, true)) {
-                $msg = $rfcReceptor === ''
-                    ? 'El CFDI no tiene RFC receptor.'
-                    : "El RFC receptor {$rfcReceptor} no está autorizado para esta empresa.";
-                return response()->json($this->noValidado($msg, 'RFC_RECEPTOR', 'RFC receptor autorizado'));
-            }
+        if ($rechazo = $this->validarReceptor($xml)) {
+            return response()->json($rechazo);
         }
 
         $key = (string) config('venvers.key');
@@ -324,14 +317,90 @@ class ComprobacionController extends Controller
         return $json;
     }
 
+    /**
+     * 1ª validación de identidad del receptor (RFC + CP + régimen), por empresa.
+     * Devuelve un payload no_validado (BLOQUEA) si algo falla, o null si pasa /
+     * si no hay empresas configuradas (entonces se delega a Venvers).
+     */
+    private function validarReceptor(string $xml): ?array
+    {
+        $empresas = $this->reglasReceptor();
+        if (! $empresas) {
+            return null;   // sin configuración => delega todo a Venvers
+        }
+
+        $rfc = $this->receptorRfc($xml);
+        if ($rfc === '' || ! isset($empresas[$rfc])) {
+            $msg = $rfc === ''
+                ? 'El CFDI no tiene RFC receptor.'
+                : "El RFC receptor {$rfc} no está autorizado para esta empresa.";
+            return $this->noValidado($msg, 'RFC_RECEPTOR', 'RFC receptor autorizado');
+        }
+
+        $reglas = $empresas[$rfc];
+
+        // CP (DomicilioFiscalReceptor) — solo si la empresa lo tiene definido.
+        if (! empty($reglas['cp'])) {
+            $cp = $this->receptorAttr($xml, 'DomicilioFiscalReceptor');
+            if ($cp !== (string) $reglas['cp']) {
+                $msg = $cp === ''
+                    ? 'El CFDI no trae domicilio fiscal del receptor.'
+                    : "El domicilio fiscal del receptor (CP {$cp}) no corresponde a la empresa (esperado {$reglas['cp']}).";
+                return $this->noValidado($msg, 'CP_RECEPTOR', 'Domicilio fiscal del receptor');
+            }
+        }
+
+        // Régimen fiscal del receptor — solo si la empresa lo tiene definido.
+        if (! empty($reglas['regimen'])) {
+            $reg = $this->receptorAttr($xml, 'RegimenFiscalReceptor');
+            if ($reg !== (string) $reglas['regimen']) {
+                $msg = $reg === ''
+                    ? 'El CFDI no trae régimen fiscal del receptor.'
+                    : "El régimen fiscal del receptor ({$reg}) no corresponde a la empresa (esperado {$reglas['regimen']}).";
+                return $this->noValidado($msg, 'REGIMEN_RECEPTOR', 'Régimen fiscal del receptor');
+            }
+        }
+
+        return null;
+    }
+
+    /** Receptor rules keyed by uppercased RFC: [RFC => ['cp','regimen','razon']]. */
+    private function reglasReceptor(): array
+    {
+        $out = [];
+        foreach ((array) config('receptores.empresas', []) as $rfc => $r) {
+            $key = strtoupper(trim((string) $rfc));
+            if ($key === '') {
+                continue;
+            }
+            $out[$key] = [
+                'cp'      => $r['cp'] ?? null,
+                'regimen' => $r['regimen'] ?? null,
+                'razon'   => $r['razon'] ?? null,
+            ];
+        }
+        // RFCs extra (env) — solo por RFC, sin CP/régimen.
+        foreach ((array) config('receptores.permitidos_extra', []) as $rfc) {
+            $key = strtoupper(trim((string) $rfc));
+            if ($key !== '' && ! isset($out[$key])) {
+                $out[$key] = ['cp' => null, 'regimen' => null, 'razon' => null];
+            }
+        }
+        return $out;
+    }
+
     /** Extract the Receptor RFC from a CFDI (uppercased), or '' if absent. */
     private function receptorRfc(string $xml): string
     {
-        // Namespace-agnostic: matches <cfdi:Receptor ... Rfc="..."> in any attribute order.
-        if (preg_match('/<\w*:?Receptor\b[^>]*?\bRfc\s*=\s*"([^"]+)"/i', $xml, $m)) {
-            return strtoupper(trim($m[1]));
-        }
-        return '';
+        return strtoupper($this->receptorAttr($xml, 'Rfc'));
+    }
+
+    /** Extract an attribute from the CFDI <Receptor> node (trimmed), or '' if absent. */
+    private function receptorAttr(string $xml, string $attr): string
+    {
+        // Namespace-agnostic, any attribute order; [^>]*? stays inside the Receptor tag.
+        $re = '/<\w*:?Receptor\b[^>]*?\b' . preg_quote($attr, '/') . '\s*=\s*"([^"]+)"/i';
+        return preg_match($re, $xml, $m) ? trim($m[1]) : '';
     }
 
     /**
