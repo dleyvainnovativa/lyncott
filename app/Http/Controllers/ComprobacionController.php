@@ -246,6 +246,34 @@ class ComprobacionController extends Controller
         ]);
     }
 
+    /**
+     * Transporte interino de advertencias (Fase 2): hasta que Smartker entregue
+     * un campo dedicado, se anexan a la justificación del renglón para que el
+     * Revisor las vea en Smartker. Controlado por config/reglas_cfdi.php.
+     */
+    private function justificacionConAdvertencias(array $g): ?string
+    {
+        $just = trim((string) ($g['justificacion'] ?? ''));
+
+        if (! config('reglas_cfdi.advertencias_a_justificacion', true)) {
+            return $just !== '' ? $just : null;
+        }
+
+        $textos = [];
+        foreach ((array) ($g['advertencias'] ?? []) as $a) {
+            $t = trim((string) ($a['texto'] ?? ''));
+            if ($t !== '') {
+                $textos[] = $t;
+            }
+        }
+        if (! $textos) {
+            return $just !== '' ? $just : null;
+        }
+
+        $aviso = '⚠ Advertencias: ' . implode(' | ', $textos);
+        return $just !== '' ? $just . ' — ' . $aviso : $aviso;
+    }
+
     /** Keep only the fields we store per gasto for the products record. */
     private function sanitizeProductos(array $productos): array
     {
@@ -743,6 +771,11 @@ class ComprobacionController extends Controller
             $dir = 'comprobaciones/' . $comprobacion->id;
 
             foreach ($gastos as $g) {
+                // Fase 2: los no registrables (TipoComprobante ≠ I/E) se excluyen del
+                // envío ya en el front; aquí se omiten por si llegaran de todos modos.
+                if (! empty($g['noRegistrable'])) {
+                    continue;
+                }
                 $tipo  = ($g['tipo'] ?? 'sf') === 'cf' ? 'cf' : 'sf';
                 $total = (float) ($g['total'] ?? 0);
                 $gImporte = $tipo === 'cf' ? round($total / 1.16, 2) : $total;
@@ -764,7 +797,7 @@ class ComprobacionController extends Controller
                     'iva'           => $gIva,
                     'isr_retenido'  => (float) ($g['isr_retenido'] ?? 0),
                     'total'         => $total,
-                    'justificacion' => $g['justificacion'] ?? null,
+                    'justificacion' => $this->justificacionConAdvertencias($g),
                     'xml_filename'  => $g['xmlName'] ?? null,
                     'xml_path'      => $xmlPath,
                     'pdf_filename'  => $g['pdfName'] ?? null,

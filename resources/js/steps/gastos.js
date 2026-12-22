@@ -170,7 +170,7 @@ export function initGastos(Lx) {
   }
 
   async function validarTodas() {
-    const cf = data.filter((r) => r.tipo === 'cf' && r.xmlB64);
+    const cf = data.filter((r) => r.tipo === 'cf' && r.xmlB64 && !r.noRegistrable);
     if (!cf.length) { Lx.toast.ok('No hay facturas por validar.'); return; }
 
     // Rows missing their PDF can't be fiscally validated — flag + warn once.
@@ -237,7 +237,28 @@ export function initGastos(Lx) {
       </tr>`).join('') + '</tbody></table>';
   }
 
-  function showValidacion(id) {
+  // Tab 3 · reglas / advertencias (no bloquean; para revisión del Revisor).
+  function renderReglas(r) {
+    const host  = panel.querySelector('#valReglas');
+    const badge = panel.querySelector('#valReglasCount');
+    const adv = (r && r.advertencias) || [];
+    if (badge) { badge.hidden = adv.length === 0; badge.textContent = String(adv.length); }
+    if (!host) return;
+    if (!adv.length) {
+      host.innerHTML = '<div class="lx-prod-empty">Sin advertencias: el CFDI cumple las reglas configuradas.</div>';
+      return;
+    }
+    const intro = r.noRegistrable
+      ? '<div class="lx-regla-nota">Este comprobante <b>no se registrará</b> (se excluye del envío).</div>'
+      : '<div class="lx-regla-nota">Advertencias para que el Revisor valide; <b>no bloquean</b> la carga.</div>';
+    host.innerHTML = intro + adv.map((a) => `
+      <div class="lx-valrow">
+        <i class="fa-solid fa-triangle-exclamation" style="color:#936711"></i>
+        <div><div class="vn">${esc(a.texto)} <small style="color:var(--lx-faint)">· ${esc(a.codigo)}</small></div></div>
+      </div>`).join('');
+  }
+
+  function showValidacion(id, tab) {
     const r = data.find((x) => String(x.id) === String(id));
     if (!r) return;
 
@@ -271,7 +292,10 @@ export function initGastos(Lx) {
     // Tab 2 · products.
     renderProductos(r);
 
-    setModalTab('validacion');
+    // Tab 3 · reglas / advertencias.
+    renderReglas(r);
+
+    setModalTab(tab === 'reglas' ? 'reglas' : 'validacion');
     Lx.modal.show('modalValidacion');
   }
 
@@ -488,6 +512,8 @@ export function initGastos(Lx) {
       });
     }
 
+    const rec = localEls(doc, 'Receptor')[0] || null;
+
     return {
       total:          num(comp.getAttribute('Total')),
       subtotal:       num(comp.getAttribute('SubTotal')),
@@ -499,7 +525,50 @@ export function initGastos(Lx) {
       rfc:   em?.getAttribute('Rfc') || '',
       uuid:  tfd?.getAttribute('UUID') || '',
       productos,
+      // Atributos para las reglas de advertencia (Fase 2).
+      tipoComprobante: (comp.getAttribute('TipoDeComprobante') || '').trim().toUpperCase(),
+      metodoPago:      (comp.getAttribute('MetodoPago') || '').trim().toUpperCase(),
+      formaPago:       (comp.getAttribute('FormaPago') || '').trim(),
+      moneda:          (comp.getAttribute('Moneda') || '').trim().toUpperCase(),
+      version:         (comp.getAttribute('Version') || comp.getAttribute('version') || '').trim(),
+      regimenEmisor:   (em?.getAttribute('RegimenFiscal') || '').trim(),
+      usoCfdi:         (rec?.getAttribute('UsoCFDI') || '').trim().toUpperCase(),
+      receptorRfc:     (rec?.getAttribute('Rfc') || '').trim().toUpperCase(),
+      receptorNombre:  (rec?.getAttribute('Nombre') || '').trim(),
     };
+  }
+
+  /* ---- Reglas de advertencia (Fase 2): no bloquean; marcan el renglón ----
+     Devuelve { advertencias:[{codigo,texto}], noRegistrable }. Lee window.LX_REGLAS. */
+  function evaluarReglas(x) {
+    const R = window.LX_REGLAS || {};
+    const adv = [];
+    const tipos = R.tipos_comprobante || ['I', 'E'];
+    const noReg = !!x.tipoComprobante && !tipos.includes(x.tipoComprobante);
+    if (noReg) {
+      adv.push({ codigo: 'TIPO', texto: `Tipo de comprobante "${x.tipoComprobante}" no registrable (solo ${tipos.join(' / ')}). No se registrará.` });
+      return { advertencias: adv, noRegistrable: true };
+    }
+    if ((R.metodo_pago || []).length && x.metodoPago && !R.metodo_pago.includes(x.metodoPago))
+      adv.push({ codigo: 'METODO_PAGO', texto: `Método de pago ${x.metodoPago} (se esperaba ${R.metodo_pago.join('/')}).` });
+    if ((R.uso_cfdi || []).length && x.usoCfdi && !R.uso_cfdi.includes(x.usoCfdi))
+      adv.push({ codigo: 'USO_CFDI', texto: `Uso de CFDI ${x.usoCfdi} (se esperaba ${R.uso_cfdi.join('/')}).` });
+    if ((R.forma_pago || []).length && x.formaPago && !R.forma_pago.includes(x.formaPago))
+      adv.push({ codigo: 'FORMA_PAGO', texto: `Forma de pago ${x.formaPago} no está en la lista aceptada.` });
+    if ((R.regimen_emisor_excluir || []).includes(x.regimenEmisor))
+      adv.push({ codigo: 'REGIMEN_605', texto: `Régimen del emisor ${x.regimenEmisor} (Sueldos y salarios): revisar/excluir.` });
+    if (x.moneda && R.moneda_normal && x.moneda !== R.moneda_normal) {
+      if ((R.moneda || []).includes(x.moneda))
+        adv.push({ codigo: 'MONEDA_TC', texto: `Moneda ${x.moneda}: considerar el tipo de cambio (TC) pactado.` });
+      else
+        adv.push({ codigo: 'MONEDA', texto: `Moneda ${x.moneda} no aceptada (solo ${(R.moneda || []).join('/')}).` });
+    }
+    if ((R.cfdi_version || []).length && x.version && !R.cfdi_version.includes(x.version))
+      adv.push({ codigo: 'VERSION', texto: `Versión CFDI ${x.version} (se esperaba ${R.cfdi_version.join('/')}).` });
+    const razon = (R.razon_receptor || {})[x.receptorRfc];
+    if (razon && x.receptorNombre && x.receptorNombre.toUpperCase() !== String(razon).toUpperCase())
+      adv.push({ codigo: 'RAZON_RECEPTOR', texto: `Razón social del receptor "${x.receptorNombre}" (se esperaba "${razon}").` });
+    return { advertencias: adv, noRegistrable: false };
   }
 
   async function addFromXmlFile(file, pdfFile = null) {
@@ -523,11 +592,18 @@ export function initGastos(Lx) {
     }
 
     const cat = suggest(x.co, x.rfc);
+    const reglas = evaluarReglas(x);
     const row = {
       id: ++ID, tipo: 'cf', ...x, cat, auto: !!cat,
       justificacion: '', xmlName: file.name, xmlB64: uri, pdfName: null, pdfB64: null,
+      advertencias: reglas.advertencias, noRegistrable: reglas.noRegistrable,
     };
     data.push(row);
+    if (reglas.noRegistrable) {
+      Lx.toast.error(`${file.name}: tipo de comprobante "${x.tipoComprobante}" — no se registrará.`);
+    } else if (reglas.advertencias.length) {
+      Lx.toast(`${file.name}: ${reglas.advertencias.length} advertencia(s) para revisión.`);
+    }
     await drainPendingFor(row);     // a PDF dropped earlier may match by folio/name
     render();
     Lx.toast.ok(`${file.name}: ${money(x.total)} — ${x.co}`);
@@ -592,10 +668,16 @@ export function initGastos(Lx) {
       const pdfTitle = !r.pdfB64 ? 'Sin PDF'
         : (r.pdfVerificado === false ? `${r.pdfName || 'PDF'} — adjuntado por nombre (folio no verificado)` : (r.pdfName || 'PDF'));
       const pdfTxt = r.pdfB64 && r.pdfVerificado === false ? 'PDF ⚠' : 'PDF';
+      // Fase 2: píldora de advertencias / no-registrable (abre el modal en "Reglas").
+      const nAdv = (r.advertencias || []).length;
+      const advPill = r.noRegistrable
+        ? `<button type="button" class="lx-pill lx-pill--danger" data-valshow="${r.id}" data-valtab="reglas" title="No se registrará (tipo de comprobante)"><i class="fa-solid fa-ban"></i> No se registra</button>`
+        : (nAdv ? `<button type="button" class="lx-pill lx-pill--unver" data-valshow="${r.id}" data-valtab="reglas" title="${nAdv} advertencia(s) para revisión"><i class="fa-solid fa-triangle-exclamation"></i> ${nAdv} advertencia${nAdv > 1 ? 's' : ''}</button>` : '');
       const chips = r.tipo === 'cf' ? `
-        <div class="mt-1 d-flex gap-1">
+        <div class="mt-1 d-flex gap-1 flex-wrap">
           <span class="lx-pill lx-pill--cf" title="${esc(r.xmlName || '')}"><i class="fa-solid fa-code"></i> XML</span>
           <span class="lx-pill ${pdfCls}" title="${esc(pdfTitle)}"><i class="fa-regular fa-file-pdf"></i> ${pdfTxt}</span>
+          ${advPill}
         </div>` : '';
       return `<tr>
         <td data-label="Tipo"><span class="lx-pill ${r.tipo === 'cf' ? 'lx-pill--cf' : 'lx-pill--sf'}">
@@ -644,7 +726,7 @@ export function initGastos(Lx) {
       data = data.filter((x) => String(x.id) !== b.dataset.del); render(); return;
     }
     const vs = e.target.closest('[data-valshow]');
-    if (vs) { showValidacion(vs.dataset.valshow); return; }
+    if (vs) { showValidacion(vs.dataset.valshow, vs.dataset.valtab); return; }
   });
 
   panel.querySelector('#btnValidarTodas')?.addEventListener('click', validarTodas);
@@ -749,7 +831,7 @@ export function initGastos(Lx) {
 
       // Every con-factura row must be validated and válido before the summary.
       // A Venvers duplicate counts as válido (status 'valido'), so it passes.
-      const cf = data.filter((r) => r.tipo === 'cf' && r.xmlB64);
+      const cf = data.filter((r) => r.tipo === 'cf' && r.xmlB64 && !r.noRegistrable);
 
       // Both files required: a con-factura row without its PDF can't be validated.
       const sinPdf = cf.filter((r) => !r.pdfB64);

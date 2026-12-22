@@ -23,6 +23,9 @@
 
         // Catálogo de centros de costos (code => label) para la lista de facturas.
         window.LX_CENTROS = @json($centros);
+
+        // Reglas de advertencia del CFDI (Fase 2): se evalúan al leer el XML.
+        window.LX_REGLAS = @json(config('reglas_cfdi'));
     </script>
 @endpush
 

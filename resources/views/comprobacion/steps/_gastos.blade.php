@@ -229,6 +229,20 @@
         font-style: italic;
         padding: 14px 4px;
     }
+
+    .lx-regla-nota {
+        font-size: .82rem;
+        color: var(--lx-muted);
+        margin-bottom: 10px;
+    }
+
+    /* Pills rendered as buttons (clickable advertencia pill) match the span pills. */
+    button.lx-pill {
+        border: 0;
+        cursor: pointer;
+        font: inherit;
+        line-height: inherit;
+    }
 </style>
 <div class="lx-panel-head">
     <span class="lx-ico"><i class="fa-solid fa-file-invoice-dollar"></i></span>
@@ -410,6 +424,10 @@
                     <button type="button" class="lx-mtab is-on" data-mtab="validacion" role="tab">
                         <i class="fa-solid fa-shield-halved"></i> Validación fiscal
                     </button>
+                    <button type="button" class="lx-mtab" data-mtab="reglas" role="tab">
+                        <i class="fa-solid fa-triangle-exclamation"></i> Reglas
+                        <span class="lx-mtab-badge" id="valReglasCount" hidden>0</span>
+                    </button>
                     <button type="button" class="lx-mtab" data-mtab="productos" role="tab">
                         <i class="fa-solid fa-boxes-stacked"></i> Productos
                         <span class="lx-mtab-badge" id="valProdCount" hidden>0</span>
@@ -422,7 +440,12 @@
                     <div id="valBody"></div>
                 </div>
 
-                {{-- Tab 2 · Products summary (ClaveProdServ classification) --}}
+                {{-- Tab 2 · Reglas / advertencias (no bloquean) --}}
+                <div data-mpane="reglas" hidden>
+                    <div id="valReglas"></div>
+                </div>
+
+                {{-- Tab 3 · Products summary (ClaveProdServ classification) --}}
                 <div data-mpane="productos" hidden>
                     <div id="valProductos"></div>
                 </div>

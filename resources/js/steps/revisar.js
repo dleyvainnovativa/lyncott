@@ -22,7 +22,7 @@ export function initRevisar(Lx) {
   function fillSummary(state) {
     const s = state.solicitante || {};
     const v = state.viaje || {};
-    const g = state.gastos || [];
+    const g = (state.gastos || []).filter((r) => !r.noRegistrable);   // excluye no registrables de los totales
 
     setRv('nombre', s.nombre_completo || '—');
     setRv('correo', s.correo || '—');
@@ -70,7 +70,8 @@ export function initRevisar(Lx) {
   // mirroring the one-comprobación-per-card submission.
   function groupByCard(gastos) {
     const groups = new Map();
-    for (const g of (gastos || [])) {
+    // Fase 2: los no registrables (tipo ≠ I/E) se excluyen del envío y del preview.
+    for (const g of (gastos || []).filter((r) => !r.noRegistrable)) {
       const num = String(g.tarjeta_numero || '').trim();
       const key = num || 'sin-tarjeta';
       if (!groups.has(key)) {
@@ -124,7 +125,7 @@ export function initRevisar(Lx) {
     // Anticipo (single summary PDF) and single-card comprobación: no tabs.
     const groups = state.flujo === 'anticipo' ? [] : groupByCard(state.gastos);
     if (groups.length <= 1) {
-      await loadInto(state, groups[0] ? groups[0].gastos : (state.gastos || []), wrap);
+      await loadInto(state, groups[0] ? groups[0].gastos : (state.gastos || []).filter((r) => !r.noRegistrable), wrap);
       return;
     }
 
@@ -177,7 +178,7 @@ export function initRevisar(Lx) {
         flujo: state.flujo,
         solicitante: state.solicitante,
         viaje: state.viaje,
-        gastos: state.flujo === 'anticipo' ? [] : state.gastos,
+        gastos: state.flujo === 'anticipo' ? [] : state.gastos.filter((r) => !r.noRegistrable),
         desglose: state.flujo === 'anticipo' ? (state.desglose || {}) : null,
       });
 
