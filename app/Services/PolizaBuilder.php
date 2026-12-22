@@ -62,6 +62,7 @@ class PolizaBuilder
                 'iva_ret'  => $ivaRet,
                 'isr_ret'  => $isrRet,
                 'razon'    => $razon,
+                'categoria' => trim((string) ($g['cat'] ?? '')) ?: '—',
             ];
             $importeTotal += $total;
             $totIvaTras   += $ivaTras;

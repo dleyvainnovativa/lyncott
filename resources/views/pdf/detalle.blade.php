@@ -102,14 +102,15 @@
         <thead>
             <tr>
                 <th style="width:3%">#</th>
-                <th style="width:9%">Fecha</th>
-                <th style="width:12%">RFC Emisor</th>
-                <th style="width:25%">UUID</th>
+                <th style="width:8%">Fecha</th>
+                <th style="width:11%">RFC Emisor</th>
+                <th style="width:19%">UUID</th>
                 <th style="width:9%" class="right">Importe</th>
                 <th style="width:9%" class="right">IVA trasl.</th>
                 <th style="width:9%" class="right">IVA ret.</th>
                 <th style="width:9%" class="right">ISR ret.</th>
-                <th style="width:15%">Razón Social</th>
+                <th style="width:11%">Razón Social</th>
+                <th style="width:12%">Categoría</th>
             </tr>
         </thead>
         <tbody>
@@ -124,9 +125,10 @@
                     <td class="right num">{{ (float) $r['iva_ret'] != 0.0 ? $money($r['iva_ret']) : '—' }}</td>
                     <td class="right num">{{ (float) $r['isr_ret'] != 0.0 ? $money($r['isr_ret']) : '—' }}</td>
                     <td>{{ $r['razon'] }}</td>
+                    <td>{{ $r['categoria'] }}</td>
                 </tr>
             @empty
-                <tr><td colspan="9" class="center muted" style="padding:10px">Sin facturas capturadas.</td></tr>
+                <tr><td colspan="10" class="center muted" style="padding:10px">Sin facturas capturadas.</td></tr>
             @endforelse
             <tr class="totrow">
                 <td colspan="4" class="right">Totales</td>
@@ -134,6 +136,7 @@
                 <td class="right num">{{ $money($iva_tras_total) }}</td>
                 <td class="right num">{{ $money($iva_ret_total) }}</td>
                 <td class="right num">{{ $money($isr_ret_total) }}</td>
+                <td></td>
                 <td></td>
             </tr>
         </tbody>
