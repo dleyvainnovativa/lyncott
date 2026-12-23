@@ -74,14 +74,23 @@ class ComprobacionController extends Controller
             ], 404);
         }
 
+        // Solo tarjetas con número asignado: una tarjeta sin número no sirve para
+        // la comprobación. Si el empleado no tiene ninguna, no se permite continuar.
         $tarjetas = $empleado->tarjetasActivas()
             ->orderBy('nombre')
             ->get(\App\Models\Tarjeta::PUBLIC_FIELDS)
-            ->toArray();
+            ->filter(fn ($t) => trim((string) ($t->numero ?? '')) !== '')
+            ->values();
+
+        if ($tarjetas->isEmpty()) {
+            return response()->json([
+                'message' => 'El empleado no tiene una tarjeta con número asignado. No es posible continuar con la comprobación.',
+            ], 422);
+        }
 
         return response()->json([
             'empleado' => $empleado->only(Empleado::PUBLIC_FIELDS),
-            'tarjetas' => $tarjetas,
+            'tarjetas' => $tarjetas->toArray(),
         ]);
     }
 
@@ -224,6 +233,18 @@ class ComprobacionController extends Controller
 
         if (preg_match('/[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}/', $text, $m)) {
             return response()->json(['ok' => true, 'uuid' => strtoupper($m[0])]);
+        }
+
+        // Fallback por folio: si no hay UUID, ver si algún folio candidato (del XML)
+        // aparece en el texto del PDF. Solo folios de 3+ caracteres (evita falsos
+        // positivos con números cortos).
+        foreach (array_map(fn ($f) => trim((string) $f), (array) $request->input('folios', [])) as $folio) {
+            if (strlen($folio) < 3) {
+                continue;
+            }
+            if (preg_match('/(^|[^0-9A-Za-z])' . preg_quote($folio, '/') . '([^0-9A-Za-z]|$)/i', $text)) {
+                return response()->json(['ok' => false, 'reason' => 'uuid_no_encontrado', 'folio' => $folio]);
+            }
         }
 
         return response()->json(['ok' => false, 'reason' => 'sin_uuid']);

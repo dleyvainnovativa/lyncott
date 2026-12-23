@@ -81,6 +81,7 @@
             <td style="width:36%">
                 <table class="meta">
                     <tr><td class="k">Sucursal</td><td class="v">{{ $meta['sucursal'] }}</td></tr>
+                    <tr><td class="k">Tipo de Gasto</td><td class="v">{{ $meta['tipo_gasto'] ?: '—' }}</td></tr>
                     <tr><td class="k">Documento</td><td class="v">{{ $meta['documento'] }}</td></tr>
                     <tr><td class="k">Fecha</td><td class="v">{{ $meta['fecha'] }}</td></tr>
                     <tr><td class="k">Moneda</td><td class="v">{{ $meta['moneda'] }}</td></tr>

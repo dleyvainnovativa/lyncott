@@ -53,6 +53,11 @@ export function initSolicitante(Lx) {
   Lx.Wizard.registerStep('solicitante', {
     validate() {
       if (!empleado) { Lx.toast.error('Primero valida al empleado con «Buscar».'); return false; }
+      // Debe tener al menos una tarjeta con número asignado.
+      if (!tarjetas.some((t) => String(t.numero || '').trim() !== '')) {
+        Lx.toast.error('El empleado no tiene una tarjeta con número asignado; no es posible continuar.');
+        return false;
+      }
       return true;
     },
     collect(state) { state.solicitante = empleado; state.tarjetas = tarjetas; },

@@ -373,8 +373,8 @@ export function initGastos(Lx) {
     return bytes;
   }
 
-  // Client-side UUID extraction (first pass). Returns a UUID string or null.
-  async function clientPdfUuid(uri) {
+  // Client-side text extraction via pdf.js. Returns the full text or null.
+  async function clientPdfText(uri) {
     let doc = null;
     try {
       const pdfjs = await loadPdfjs();
@@ -384,18 +384,46 @@ export function initGastos(Lx) {
         const page = await doc.getPage(p);
         const tc = await page.getTextContent();
         text += ' ' + tc.items.map((i) => i.str).join(' ');
-        const u = uuidFromText(text);
-        if (u) return u;   // found it — no need to read further pages
       }
-      return uuidFromText(text);
+      return text;
     } catch { return null; }
     finally { if (doc) { try { doc.destroy(); } catch {} } }
   }
 
-  // Server-side fallback (smalot/pdfparser). Returns { ok, uuid } or { ok:false, reason }.
-  async function extractPdfUuid(uri) {
-    try { return await Lx.http.post(window.LX_ROUTES.cfdiPdfUuid, { pdfB64: uri }); }
+  // Server-side fallback (smalot/pdfparser): extracts UUID and, if absent, checks
+  // whether any candidate folio appears in the text. Returns { ok, uuid } or
+  // { ok:false, reason, folio }.
+  async function extractPdfUuid(uri, folios = []) {
+    try { return await Lx.http.post(window.LX_ROUTES.cfdiPdfUuid, { pdfB64: uri, folios }); }
     catch { return { ok: false, reason: 'error' }; }
+  }
+
+  // Folio-match candidates for a row: Serie+Folio combos (distinctive, any length)
+  // plus the bare Folio only when it's long enough to be safe on its own.
+  function folioCandidates(row) {
+    const f = String(row.cfdiFolio || '').trim();
+    if (!f) return [];
+    const s = String(row.cfdiSerie || '').trim();
+    const out = [];
+    if (s) { out.push(s + f, s + '-' + f, s + ' ' + f); }
+    if (f.length >= 3) out.push(f);
+    return out;
+  }
+  // True if the row's folio can be found in the PDF text. Strategies, safest first:
+  //  1) next to a "Folio" label (handles "Folio: 27", safe for short folios);
+  //  2) Serie+Folio combos (distinctive);
+  //  3) the bare folio as a bounded token, only when it's long enough (≥3).
+  function folioInText(text, row) {
+    const f = String(row.cfdiFolio || '').trim();
+    if (!f) return false;
+    const esc = f.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    // "folio" label (but not "Folio Fiscal", which precedes the UUID) + value.
+    if (new RegExp('folio[^0-9A-Za-z]{0,12}' + esc + '([^0-9A-Za-z]|$)', 'i').test(text)) return true;
+    for (const c of folioCandidates(row)) {
+      const e = c.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      if (new RegExp('(^|[^0-9A-Za-z])' + e + '([^0-9A-Za-z]|$)', 'i').test(text)) return true;
+    }
+    return false;
   }
 
   async function setRowPdf(r, file, uri, verified) {
@@ -413,19 +441,25 @@ export function initGastos(Lx) {
     try { uri = await fileToDataUri(file); }
     catch { Lx.toast.error(`No se pudo leer ${file.name}.`); return; }
 
-    // 1) Client-side first (pdf.js, no server round-trip). 2) Server (smalot)
-    //    only if the browser couldn't read a UUID. Both are equally authoritative.
-    let uuid = await clientPdfUuid(uri);
-    if (!uuid) {
-      const ext = await extractPdfUuid(uri);
+    const unmatched = () => data.filter((x) => x.tipo === 'cf' && !x.pdfB64);
+
+    // Read the PDF text in the browser (pdf.js). Derive the UUID from it.
+    const text = await clientPdfText(uri);
+    let uuid = text ? uuidFromText(text) : null;
+    let serverFolio = null;
+    // Server (smalot) only when the browser couldn't read any text.
+    if (!uuid && text === null) {
+      const cand = unmatched().map((x) => String(x.cfdiFolio || '').trim()).filter((f) => f.length >= 3);
+      const ext = await extractPdfUuid(uri, cand);
       if (ext && ext.ok && ext.uuid) uuid = upUuid(ext.uuid);
+      else if (ext && ext.folio) serverFolio = String(ext.folio);
     }
 
+    // --- Pass 1: UUID (folio fiscal) — the strongest signal. ---
     if (uuid) {
       const u = uuid;
       const r = data.find((x) => x.tipo === 'cf' && !x.pdfB64 && upUuid(x.uuid) === u);
       if (r) { await setRowPdf(r, file, uri, true); render(); return; }
-      // The PDF's folio doesn't match the row the user picked in the modal.
       if (preferRow && upUuid(preferRow.uuid) !== u) {
         Lx.toast.error(`${file.name}: el folio fiscal del PDF no corresponde al XML.`);
         return;
@@ -435,13 +469,33 @@ export function initGastos(Lx) {
       return;
     }
 
-    // No readable UUID -> filename fallback, flagged "no verificado".
+    // --- Pass 2: Folio (atributo Folio del CFDI) — fallback si falla el UUID. ---
+    let byFolio = null;
+    if (preferRow) {
+      if ((text && folioInText(text, preferRow)) ||
+          (serverFolio && String(preferRow.cfdiFolio || '').trim() === serverFolio)) {
+        byFolio = preferRow;
+      }
+    } else if (text) {
+      const hits = unmatched().filter((x) => folioInText(text, x));
+      if (hits.length === 1) byFolio = hits[0];   // único => sin ambigüedad
+    } else if (serverFolio) {
+      const hits = unmatched().filter((x) => String(x.cfdiFolio || '').trim() === serverFolio);
+      if (hits.length === 1) byFolio = hits[0];
+    }
+    if (byFolio) {
+      await setRowPdf(byFolio, file, uri, true); render();
+      Lx.toast(`${file.name}: emparejado por folio del CFDI.`);
+      return;
+    }
+
+    // --- Pass 3: filename fallback (sin verificar). ---
     const bn = baseName(file.name);
     const target = preferRow
       || data.find((x) => x.tipo === 'cf' && !x.pdfB64 && baseName(x.xmlName) === bn);
     if (target) {
       await setRowPdf(target, file, uri, false); render();
-      Lx.toast.error(`${file.name}: adjuntado por nombre (el PDF no tiene folio verificable).`);
+      Lx.toast.error(`${file.name}: adjuntado por nombre (no se pudo verificar por folio fiscal ni folio).`);
       return;
     }
     pendingPdfs.set('name:' + bn, { file, uri, verified: false });
@@ -524,6 +578,8 @@ export function initGastos(Lx) {
       co:    em?.getAttribute('Nombre') || '(emisor s/n)',
       rfc:   em?.getAttribute('Rfc') || '',
       uuid:  tfd?.getAttribute('UUID') || '',
+      cfdiFolio: (comp.getAttribute('Folio') || '').trim(),
+      cfdiSerie: (comp.getAttribute('Serie') || '').trim(),
       productos,
       // Atributos para las reglas de advertencia (Fase 2).
       tipoComprobante: (comp.getAttribute('TipoDeComprobante') || '').trim().toUpperCase(),
