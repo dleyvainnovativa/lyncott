@@ -810,6 +810,9 @@ class ComprobacionController extends Controller
             'iva_total'          => $iva,
             'monto_comprobacion' => $totCf + $totSf,
             'estatus'            => 'capturada',
+            // Respaldo para re-envío: flujo + autorizador ya resuelto.
+            'flujo'                => $flujo,
+            'autorizador_smartker' => $autorizadorArg,
         ]);
 
         $endpointName = $flujo === 'comprobacion' ? 'complemento' : 'anticipo';
@@ -870,6 +873,10 @@ class ComprobacionController extends Controller
                 'extension' => '.pdf',
                 'base64'    => 'data:application/pdf;base64,' . base64_encode($pdfBytes),
             ];
+            // Respaldo: guarda el PDF principal en disco para poder re-enviarlo.
+            $principalPath = $dir . '/principal.pdf';
+            Storage::disk('local')->put($principalPath, $pdfBytes);
+            $comprobacion->update(['principal_path' => $principalPath]);
 
             $productosJson = $this->productosPayload($gastos);
 
@@ -882,49 +889,23 @@ class ComprobacionController extends Controller
                 'extension' => '.pdf',
                 'base64'    => 'data:application/pdf;base64,' . base64_encode($pdfBytes),
             ];
+            $principalPath = 'comprobaciones/' . $comprobacion->id . '/principal.pdf';
+            Storage::disk('local')->put($principalPath, $pdfBytes);
+            $comprobacion->update(['principal_path' => $principalPath]);
 
             $built = SmartkerPayloadBuilder::build($comprobacion, 'anticipo', [], [], $principal, [], $autorizadorArg, $desgloseRows);
         }
 
-        $sanitized  = SmartkerPayloadBuilder::sanitize($built['payload']);
-        $live       = (bool) config('smartker.live');
-        $sent       = false;
-        $response   = null;
-        $httpStatus = null;
+        // Envío + registro + estatus (compartido con el re-envío manual).
+        $r = \App\Services\SmartkerDispatcher::send($comprobacion, $flujo, $endpointName, $built['payload'], $built['file_count']);
 
-        Log::debug("Smartker {$endpointName} (" . ($live ? 'LIVE' : 'STUB') . ')', ['payload' => $sanitized]);
-
-        if ($live) {
-            try {
-                $res        = SmartkerClient::send($built['payload'], $flujo);
-                $httpStatus = $res['status'];
-                $response   = $res['body'];
-                $sent       = $httpStatus >= 200 && $httpStatus < 300;
-                Log::info('Smartker response', [
-                    'comprobacion' => $comprobacion->id,
-                    'url'          => $res['url'],
-                    'status'       => $httpStatus,
-                    'body'         => $response,
-                ]);
-            } catch (\Throwable $e) {
-                $response = 'ERROR: ' . $e->getMessage();
-                Log::error('Smartker send failed', ['comprobacion' => $comprobacion->id, 'error' => $e->getMessage()]);
-            }
-        }
-
-        $payloadRecord = $comprobacion->payloads()->create([
-            'endpoint'    => $endpointName,
-            'live'        => $live,
-            'sent'        => $sent,
-            'http_status' => $httpStatus,
-            'file_count'  => $built['file_count'],
-            'attributes'  => $sanitized,
-            'response'    => $response,
-        ]);
-
-        $comprobacion->update(['estatus' => $sent ? 'enviada' : ($live ? 'error_envio' : 'capturada')]);
-
-        return compact('comprobacion', 'payloadRecord', 'live', 'sent', 'httpStatus');
+        return [
+            'comprobacion' => $comprobacion,
+            'payloadRecord' => $r['payloadRecord'],
+            'live' => $r['live'],
+            'sent' => $r['sent'],
+            'httpStatus' => $r['httpStatus'],
+        ];
     }
 
     /**
