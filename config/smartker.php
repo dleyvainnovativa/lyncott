@@ -86,10 +86,10 @@ return [
             'tarjeta'         => 32,
             'banco'           => 33,
             'autorizador'           => 42,
-            // Productos (clasificación ClaveProdServ del SAT) — campo TEXTO que
-            // recibe el JSON plano de productos de la comprobación. Fijo en 89;
-            // se puede sobreescribir con SMARTKER_COMP_PRODUCTOS_FIELD.
-            'productos'             => env('SMARTKER_COMP_PRODUCTOS_FIELD') ? (int) env('SMARTKER_COMP_PRODUCTOS_FIELD') : 89,
+            // Productos (clasificación ClaveProdServ del SAT): YA NO va en el
+            // formulario principal. Ahora se inserta por renglón dentro de la
+            // tabla 28 (ver 'tabla.columns.productos' más abajo). El JSON de
+            // productos de cada factura vive en la columna de su propio renglón.
             // Correos: "Creado por" (81) = correo Firebase del capturista;
             // "Propietario" (83) = correo del empleado (ojo: vive en la columna
             // legacy `correo_usuario_carga`, que en realidad guarda el del empleado).
@@ -150,6 +150,12 @@ return [
             'isr'           => ['id' => 74, 'type' => 'text'],  // ISR retenido (0 en sin factura)
             'iva'           => ['id' => 75, 'type' => 'text'],  // IVA del CFDI (0 en sin factura)
             'tarjeta'       => ['id' => 40, 'type' => 'text'],
+            // Productos (clasificación SAT) por factura: JSON plano de los
+            // productos del renglón. fieldColumnId configurable; default 89
+            // (reutiliza el id del antiguo campo Productos). Si Smartker asignó
+            // un id distinto a la columna dentro de la tabla 28, ponlo en
+            // SMARTKER_COMP_PRODUCTOS_COL.
+            'productos'     => ['id' => env('SMARTKER_COMP_PRODUCTOS_COL') ? (int) env('SMARTKER_COMP_PRODUCTOS_COL') : 89, 'type' => 'text'],
         ],
     ],
 

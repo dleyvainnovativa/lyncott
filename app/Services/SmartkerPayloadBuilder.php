@@ -35,11 +35,6 @@ class SmartkerPayloadBuilder
             . (($c->tarjeta_numero ?? '') ? ' · ' . $c->tarjeta_numero : ''));
 
         foreach ($map as $name => $fieldId) {
-            if ($name === 'productos') {
-                // Flat JSON de productos (clasificación SAT) -> campo TEXTO 89.
-                $attributes[] = self::attr((int) $fieldId, $productosJson ?? '[]');
-                continue;
-            }
             if ($name === 'tabla') {
                 // comprobación -> gastos table (field 28); anticipo -> desglose table (field 79).
                 [$tableAttr, $cnt] = $flujo === 'anticipo'
@@ -183,6 +178,11 @@ class SmartkerPayloadBuilder
             if (isset($cols['tarjeta'])) {
                 $cells[] = self::cell($cols['tarjeta'], $row, $cardLabel, $types);
             }
+            // Per-row Productos: JSON plano de los productos de ESTA factura.
+            // (Antes iba un solo JSON agregado en el campo 89 del formulario.)
+            if (isset($cols['productos'])) {
+                $cells[] = self::cell($cols['productos'], $row, self::productosCell($g->productos ?? []), $types);
+            }
         }
 
         return [[
@@ -223,6 +223,46 @@ class SmartkerPayloadBuilder
             'value'           => '',
             'tableAttributes' => $cells,
         ], $fileCount];
+    }
+
+    /**
+     * JSON plano de los productos de una sola factura (renglón de la tabla 28).
+     * Dedupe por `code` dentro de la factura; estructura resuelta desde lo
+     * persistido en el gasto (con fallback al troceo del código de 8 dígitos).
+     * Tope de 30 000 chars por celda (se recorta si llegara a excederlo).
+     */
+    private static function productosCell(mixed $productos): string
+    {
+        $seen = [];
+        $out  = [];
+        foreach ((array) $productos as $p) {
+            $raw = preg_replace('/\D/', '', (string) ($p['code'] ?? '')) ?? '';
+            if ($raw === '') {
+                continue;
+            }
+            $code = str_pad(substr($raw, 0, 8), 8, '0', STR_PAD_LEFT);
+            if (isset($seen[$code])) {
+                continue;
+            }
+            $seen[$code] = true;
+            $out[] = [
+                'code'        => $code,
+                'concepto'    => trim((string) ($p['concepto'] ?? '')),
+                'division'    => (string) ($p['division'] ?? substr($code, 0, 2)),
+                'grupo'       => (string) ($p['grupo'] ?? substr($code, 2, 2)),
+                'clase'       => (string) ($p['clase'] ?? substr($code, 4, 2)),
+                'clave'       => (string) ($p['clave'] ?? substr($code, 6, 2)),
+                'descripcion' => trim((string) ($p['descripcion'] ?? '')),
+            ];
+        }
+        $json = json_encode($out, JSON_UNESCAPED_UNICODE);
+        if (strlen($json) > 30000) {
+            while ($out && strlen(json_encode($out, JSON_UNESCAPED_UNICODE)) > 30000) {
+                array_pop($out);
+            }
+            $json = json_encode($out, JSON_UNESCAPED_UNICODE);
+        }
+        return $json;
     }
 
     private static function attr(int $fieldId, mixed $value): array
