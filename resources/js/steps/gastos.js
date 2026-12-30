@@ -45,6 +45,8 @@ export function initGastos(Lx) {
   const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) =>
     ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   const ivaOf = (r) => (r.tipo === 'cf' ? +(r.total - r.total / 1.16).toFixed(2) : 0);
+  // Shared rounder — usado por parseCFDI y por evaluarReglas (RESICO ISR).
+  const round2 = (n) => Math.round(n * 100) / 100;
 
   /* ---- tarjetas assigned to the logged-in employee (from the lookup) ---- */
   const cards = () => (Lx.Wizard.state.tarjetas || []).filter((t) => t && t.numero);
@@ -530,7 +532,6 @@ export function initGastos(Lx) {
     // Impuestos — IVA trasladado (002), IVA retenido (002), ISR retenido (001).
     // Prefer the comprobante-level <Impuestos> totals; fall back to concepto-level.
     const num = (v) => parseFloat(v || '0') || 0;
-    const round2 = (n) => Math.round(n * 100) / 100;
     const allImp = localEls(doc, 'Impuestos');
     const topImp = allImp.filter((n) => n.parentNode && n.parentNode.localName === 'Comprobante');
     const scope  = topImp.length ? topImp : allImp;
